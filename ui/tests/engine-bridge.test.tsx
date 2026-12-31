@@ -56,7 +56,7 @@ test('screens say it only monitors, and offer nothing it cannot do', async () =>
   expect(await screen.findByRole('link', { name: 'Alpha' })).toBeInTheDocument()
   expect(screen.queryByRole('switch')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Blocked' }))
-  expect(await screen.findByText(/Blocking is not available yet/)).toBeInTheDocument()
+  expect(await screen.findByText(/Blocking needs the engine to run as administrator/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(await screen.findByRole('checkbox', { name: /Start with Windows/ })).toBeDisabled()
   await act(async () => { await userEvent.click(screen.getByRole('button', { name: 'Get a browser link' })) })
