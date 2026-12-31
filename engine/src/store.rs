@@ -24,7 +24,9 @@ impl Store {
             "PRAGMA journal_mode=WAL;
              CREATE TABLE IF NOT EXISTS usage(start INTEGER, app TEXT, down INTEGER, up INTEGER, PRIMARY KEY(start, app));
              CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY, info TEXT);
-             CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);",
+             CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE IF NOT EXISTS measured(start INTEGER PRIMARY KEY, end INTEGER);
+             PRAGMA secure_delete=ON;",
         ).map_err(text)?;
         Ok(Store { db })
     }
@@ -37,12 +39,29 @@ impl Store {
         Ok(())
     }
 
+    /// Records that traffic was being counted at `now`.
+    pub fn mark_measured(&self, now: i64) -> Result<()> {
+        // ticks are a second apart, so a longer silence starts a new period
+        let extended = self.db.prepare_cached("UPDATE measured SET end = ?1 WHERE end BETWEEN ?1 - 10000 AND ?1")
+            .and_then(|mut q| q.execute(params![now])).map_err(text)?;
+        if extended == 0 {
+            self.db.execute("INSERT OR IGNORE INTO measured VALUES(?1, ?1)", params![now]).map_err(text)?;
+        }
+        Ok(())
+    }
+
+    fn periods(&self, from: i64, to: i64) -> Result<Vec<(i64, i64)>> {
+        let mut query = self.db.prepare_cached("SELECT start, end FROM measured WHERE end >= ?1 AND start < ?2 ORDER BY start").map_err(text)?;
+        let rows = query.query_map(params![from, to], |r| Ok((r.get(0)?, r.get(1)?))).map_err(text)?;
+        rows.collect::<std::result::Result<_, _>>().map_err(text)
+    }
+
     pub fn usage(&self, range: &str, app: Option<&str>, now: i64) -> Result<Usage> {
         let starts = bucket_starts(range, now)?;
         let first = starts[0];
         // "today" shows all 24 hours; other ranges end with today's bucket
         let end = starts[starts.len() - 1] + if range == "today" { 3_600_000 } else { DAY + 3_600_000 };
-        let mut buckets: Vec<Bucket> = starts.iter().map(|&start| Bucket { start, down: 0, up: 0 }).collect();
+        let mut buckets: Vec<Bucket> = starts.iter().map(|&start| Bucket { start, down: 0, up: 0, measured: false }).collect();
         let mut by_app: BTreeMap<String, Bytes> = BTreeMap::new();
         let mut total = Bytes::default();
         let mut query = self.db.prepare_cached(
@@ -59,10 +78,17 @@ impl Store {
             by_app.entry(id).or_default().add(bytes);
             total.add(bytes);
         }
+        let periods = self.periods(first, end)?;
+        for i in 0..buckets.len() {
+            let (from, to) = (buckets[i].start, starts.get(i + 1).copied().unwrap_or(end));
+            buckets[i].measured = periods.iter().any(|&(start, stop)| start < to && stop >= from);
+        }
+        let measured_since = periods.first().map(|p| p.0.max(first));
         let since = self.value("since")?.and_then(|v| v.parse().ok()).unwrap_or(now);
         Ok(Usage {
             range: range.to_string(),
             since: since.max(first),
+            measured_since,
             total,
             buckets,
             by_app: by_app.into_iter().map(|(app_id, b)| AppBytes { app_id, down: b.down, up: b.up }).collect(),
@@ -85,11 +111,12 @@ impl Store {
 
     pub fn prune(&self, now: i64, days: u32) -> Result<()> {
         self.db.execute("DELETE FROM usage WHERE start < ?1", params![now - i64::from(days) * DAY]).map_err(text)?;
+        self.db.execute("DELETE FROM measured WHERE end < ?1", params![now - i64::from(days) * DAY]).map_err(text)?;
         Ok(())
     }
 
     pub fn clear(&self, now: i64) -> Result<()> {
-        self.db.execute_batch("DELETE FROM usage; DELETE FROM apps;").map_err(text)?;
+        self.db.execute_batch("DELETE FROM usage; DELETE FROM apps; DELETE FROM measured; PRAGMA wal_checkpoint(TRUNCATE);").map_err(text)?;
         self.set("since", &now.to_string())
     }
 

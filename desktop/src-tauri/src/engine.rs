@@ -17,6 +17,8 @@ fn connect() -> Result<File, String> {
             Ok(file) => return Ok(file),
             // 231: every instance is busy for a moment
             Err(e) if e.raw_os_error() == Some(231) => std::thread::sleep(Duration::from_millis(10)),
+            // 5: an engine is there but belongs to another Windows account
+            Err(e) if e.raw_os_error() == Some(5) => return Err("Dhurta Guard's engine is running for another Windows account".into()),
             Err(_) => break,
         }
     }

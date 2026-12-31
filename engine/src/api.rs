@@ -25,8 +25,8 @@ pub struct Engine {
     link: Mutex<Option<Box<dyn Fn() -> Result<String> + Send + Sync>>>,
 }
 
-/// Windows reuses process ids, so a looked-up program is only trusted this long.
-const PID_TRUSTED_MS: i64 = 10_000;
+/// A process not heard from for this long is forgotten, so its id can be looked up afresh.
+const FORGET_MS: i64 = 60_000;
 
 impl Engine {
     pub fn new(store: Store, resolve: Resolve, locals: Vec<IpAddr>) -> Engine {
@@ -43,20 +43,45 @@ impl Engine {
     pub fn set_web_link(&self, make: Box<dyn Fn() -> Result<String> + Send + Sync>) { *self.link.lock().unwrap() = Some(make); }
     pub fn web_access(&self) -> bool { self.store.lock().unwrap().settings().map(|s| s.web_access).unwrap_or(false) }
 
-    /// Looks the program up while its process is still running.
+    pub fn clear_problem(&self) { *self.problem.lock().unwrap() = None; }
+    pub fn problem(&self) -> Option<String> { self.problem.lock().unwrap().clone() }
+
+    /// Looks a new process up while it is probably still running. Known ones cost a map read,
+    /// and the slow lookup happens without holding any lock.
     fn app_of(&self, pid: u32, at: i64) -> String {
-        let mut programs = self.programs.lock().unwrap();
-        if let Some((seen, id)) = programs.by_pid.get(&pid) {
-            if at - seen < PID_TRUSTED_MS { return id.clone(); }
+        if let Some(entry) = self.programs.lock().unwrap().by_pid.get_mut(&pid) {
+            entry.0 = at;
+            return entry.1.clone();
         }
-        let info = (self.resolve)(pid);
-        let id = info.id.clone();
-        if programs.by_id.get(&id) != Some(&info) {
-            let _ = self.store.lock().unwrap().upsert_app(&info);
-            programs.by_id.insert(id.clone(), info);
-        }
-        programs.by_pid.insert(pid, (at, id.clone()));
+        let id = self.remember((self.resolve)(pid));
+        self.programs.lock().unwrap().by_pid.insert(pid, (at, id.clone()));
         id
+    }
+
+    fn remember(&self, info: AppInfo) -> String {
+        let id = info.id.clone();
+        let changed = self.programs.lock().unwrap().by_id.get(&id) != Some(&info);
+        if changed {
+            let _ = self.store.lock().unwrap().upsert_app(&info);
+            self.programs.lock().unwrap().by_id.insert(id.clone(), info);
+        }
+        id
+    }
+
+    /// Called every few seconds: notices reused process ids without losing the names of
+    /// programs that have since exited.
+    pub fn refresh(&self, now: i64) {
+        let pids: Vec<u32> = {
+            let mut programs = self.programs.lock().unwrap();
+            programs.by_pid.retain(|_, (seen, _)| now - *seen < FORGET_MS);
+            programs.by_pid.keys().copied().collect()
+        };
+        for pid in pids {
+            let info = (self.resolve)(pid);
+            if info.id == "unknown" { continue; }
+            let id = self.remember(info);
+            if let Some(entry) = self.programs.lock().unwrap().by_pid.get_mut(&pid) { entry.1 = id; }
+        }
     }
 
     pub fn on_send(&self, pid: u32, protocol: &'static str, size: u32, source: End, destination: End, at: i64) {
@@ -90,7 +115,11 @@ impl Engine {
         let elapsed = self.last_tick.lock().unwrap().replace(now).map_or(1000, |last| (now - last).max(1)) as u64;
         let per_second = |n: u64| n * 1000 / elapsed;
         let mut sample = LiveSample { at: now, ..Default::default() };
+        let measuring = self.problem.lock().unwrap().is_none();
         let store = self.store.lock().unwrap();
+        if measuring {
+            if let Err(e) = store.mark_measured(now) { eprintln!("Could not save the measured time: {e}"); }
+        }
         for (app_id, bytes) in counted {
             if bytes == Bytes::default() { continue; }
             if let Err(e) = store.add(now, &app_id, bytes.down, bytes.up) { eprintln!("Could not save usage: {e}"); }

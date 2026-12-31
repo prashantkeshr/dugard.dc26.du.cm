@@ -5,7 +5,8 @@ use crate::web::now_ms;
 use ferrisetw::parser::Parser;
 use ferrisetw::provider::Provider;
 use ferrisetw::schema_locator::SchemaLocator;
-use ferrisetw::trace::{TraceBuilder, UserTrace};
+use ferrisetw::trace::{TraceBuilder, TraceTrait, UserTrace};
+use crate::capture::Wait;
 use ferrisetw::EventRecord;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -65,8 +66,8 @@ fn dns(engine: &Engine, record: &EventRecord, schemas: &SchemaLocator) {
     }
 }
 
-/// Keeps capturing until the returned session is dropped.
-pub fn start(engine: Arc<Engine>) -> Result<UserTrace> {
+/// Starts a session; the returned function blocks until Windows ends it.
+pub fn start(engine: Arc<Engine>) -> Result<Wait<'static>> {
     if !is_elevated() { return Err("Run Dhurta Guard's engine as administrator to measure traffic".into()); }
     let traffic = engine.clone();
     let network_events = Provider::by_guid(KERNEL_NETWORK)
@@ -78,5 +79,10 @@ pub fn start(engine: Arc<Engine>) -> Result<UserTrace> {
     let builder: TraceBuilder<UserTrace> = UserTrace::new();
     // a session left behind by a crashed engine has our name, so take it over
     builder.named(SESSION.to_string()).stop_if_exist(true).enable(network_events).enable(dns_events)
-        .start_and_process().map_err(|e| format!("Windows refused to start measuring: {e:?}"))
+        .start()
+        .map(|(session, handle)| Box::new(move || {
+            let _ = UserTrace::process_from_handle(handle);
+            drop(session);
+        }) as Wait<'static>)
+        .map_err(|e| format!("Windows refused to start measuring: {e:?}"))
 }

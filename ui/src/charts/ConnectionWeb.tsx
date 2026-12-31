@@ -32,7 +32,7 @@ export default function ConnectionWeb({ rows, apps }: { rows: Connection[]; apps
         ))}
       </svg>
       {allHosts.length > MAX_HOSTS && <p className="text-sm text-dim">+{allHosts.length - MAX_HOSTS} more</p>}
-      <p className="text-xs text-dim">Dashed red lines were blocked.</p>
+      {rows.some(r => r.blocked) && <p className="text-xs text-dim">Dashed red lines were blocked.</p>}
     </div>
   )
 }

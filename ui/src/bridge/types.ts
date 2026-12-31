@@ -4,7 +4,7 @@ export type Range = 'today' | '7d' | '30d' | '90d'
 export interface Bytes { down: number; up: number }
 export interface AppInfo { id: AppId; name: string; path: string; publisher: string | null; services: string[]; system: boolean; protected: boolean; blocked: boolean }
 export interface LiveSample { at: number; total: Bytes; apps: (Bytes & { appId: AppId })[] }
-export interface Usage { range: Range; since: number; total: Bytes; buckets: (Bytes & { start: number })[]; byApp: (Bytes & { appId: AppId })[] }
+export interface Usage { range: Range; since: number; measuredSince?: number | null; total: Bytes; buckets: (Bytes & { start: number; measured?: boolean })[]; byApp: (Bytes & { appId: AppId })[] }
 export interface Connection { id: string; appId: AppId; host: string | null; address: string; port: number; protocol: 'tcp' | 'udp'; country: string | null; at: number; blocked: boolean }
 export interface BlockEvent { at: number; appId: AppId | null; host: string; reason: 'app' | 'list'; listId: string | null }
 export interface Blocklist { id: string; name: string; kind: 'trackers' | 'telemetry'; enabled: boolean; domains: number }

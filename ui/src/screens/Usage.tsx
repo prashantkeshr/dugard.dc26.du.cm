@@ -4,6 +4,7 @@ import { useBridge, useQuery } from '../bridge/context'
 import RangePicker from '../charts/RangePicker'
 import UsageChart, { bucketLabel } from '../charts/UsageChart'
 import UsageTable from '../charts/UsageTable'
+import Coverage, { unmeasured } from '../charts/Coverage'
 import ErrorNotice from '../shell/ErrorNotice'
 import { formatBytes } from '../lib/format'
 import { appHref } from '../lib/links'
@@ -23,7 +24,7 @@ export default function Usage() {
     <>
       <RangePicker value={range} onChange={setRange} />
       {!usage ? <p className="text-dim">Loading…</p> : empty ? (
-        <section className="panel"><p className="font-semibold">No data yet</p><p className="text-sm text-dim">Usage appears here as your programs use the network.</p></section>
+        <section className="panel"><p className="font-semibold">No data yet</p><p className="text-sm text-dim">Usage appears here as your programs use the network.</p><Coverage usage={usage} /></section>
       ) : (
         <>
           <section className="panel space-y-4">
@@ -31,6 +32,7 @@ export default function Usage() {
               <div>
                 <p data-testid="total" className="font-display text-4xl font-semibold">{formatBytes(usage.total.down + usage.total.up)}</p>
                 <p className="mt-1 text-sm text-dim">{formatBytes(usage.total.down)} down, {formatBytes(usage.total.up)} up</p>
+                <Coverage usage={usage} />
               </div>
               <div className="flex gap-1">
                 <button type="button" className="btn" aria-pressed={!table} onClick={() => setTable(false)}>Graph</button>
@@ -39,7 +41,7 @@ export default function Usage() {
             </div>
             {table ? (
               <div className="max-h-80 overflow-y-auto">
-                <UsageTable caption="Usage over time" heading={range === 'today' ? 'Hour' : 'Day'} rows={usage.buckets.map(b => ({ key: String(b.start), label: bucketLabel(b.start, range), down: b.down, up: b.up }))} />
+                <UsageTable caption="Usage over time" heading={range === 'today' ? 'Hour' : 'Day'} rows={usage.buckets.map(b => ({ key: String(b.start), label: bucketLabel(b.start, range), down: b.down, up: b.up, note: unmeasured(b) ? 'Not measured' : undefined }))} />
               </div>
             ) : <UsageChart buckets={usage.buckets} range={range} />}
           </section>

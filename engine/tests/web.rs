@@ -68,6 +68,6 @@ fn the_page_is_marked_as_served_by_the_engine() {
     let (status, page) = send(web.port, "GET", "/", &[], "");
     assert_eq!(status, 200);
     assert!(page.contains("<meta name=\"guard-engine\""));
-    assert!(page.contains("Content-Security-Policy"));
+    assert!(page.to_lowercase().contains("content-security-policy"));
     assert_eq!(send(web.port, "GET", "/../Cargo.toml", &[], "").0, 404);
 }

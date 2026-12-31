@@ -46,7 +46,11 @@ fn version_text(data: &[u8], key: &str) -> Option<String> {
         languages.iter().find_map(|language| {
             let path = wide(&format!("\\StringFileInfo\\{language}\\{key}"));
             (VerQueryValueW(block, path.as_ptr(), &mut at, &mut length) != 0 && length > 0)
-                .then(|| read_wide(at as *const u16).trim().to_string())
+                .then(|| {
+                    // never read past the length Windows gave
+                    let units = std::slice::from_raw_parts(at as *const u16, length as usize);
+                    String::from_utf16_lossy(units).trim_end_matches('\0').trim().to_string()
+                })
                 .filter(|text| !text.is_empty())
         })
     }
@@ -62,18 +66,31 @@ fn version_info(path: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// Description and company from a file, remembered so a busy program is read once.
+fn file_names(path: &str) -> (Option<String>, Option<String>) {
+    static CACHE: Mutex<Option<HashMap<String, (Option<String>, Option<String>)>>> = Mutex::new(None);
+    if let Some(found) = CACHE.lock().unwrap().get_or_insert_default().get(path) { return found.clone(); }
+    let data = version_info(path);
+    let text = |key| data.as_deref().and_then(|d| version_text(d, key));
+    let found = (text("FileDescription"), text("CompanyName"));
+    let mut cache = CACHE.lock().unwrap();
+    let cache = cache.get_or_insert_default();
+    if cache.len() > 2000 { cache.clear(); }
+    cache.insert(path.to_string(), found.clone());
+    found
+}
+
 /// `publisher` is what the file says about itself, not a checked signature.
 pub fn describe(path: &str, services: Vec<String>) -> AppInfo {
     let file = path.rsplit('\\').next().unwrap_or(path);
     let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase() + "\\";
-    let data = version_info(path);
-    let text = |key| data.as_deref().and_then(|d| version_text(d, key));
+    let (description, company) = file_names(path);
     let shared = file.eq_ignore_ascii_case("svchost.exe") && !services.is_empty();
     AppInfo {
         id: if shared { format!("svc:{}", services.join("+").to_lowercase()) } else { path.to_lowercase() },
-        name: if shared { format!("Windows service: {}", services.join(", ")) } else { text("FileDescription").unwrap_or_else(|| file.to_string()) },
+        name: if shared { format!("Windows service: {}", services.join(", ")) } else { description.unwrap_or_else(|| file.to_string()) },
         path: path.to_string(),
-        publisher: text("CompanyName"),
+        publisher: company,
         system: path.to_lowercase().starts_with(&windows),
         protected: services.iter().any(|s| s.eq_ignore_ascii_case("Dnscache") || s.eq_ignore_ascii_case("Dhcp")),
         services,
@@ -106,10 +123,11 @@ fn running_services() -> HashMap<u32, Vec<String>> {
     found
 }
 
-fn services_of(pid: u32) -> Vec<String> {
+fn services_of(pid: u32, want_fresh: bool) -> Vec<String> {
     static CACHE: Mutex<Option<(Instant, HashMap<u32, Vec<String>>)>> = Mutex::new(None);
     let mut cache = CACHE.lock().unwrap();
-    if cache.as_ref().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(10)) {
+    let too_old = if want_fresh { Duration::from_secs(1) } else { Duration::from_secs(10) };
+    if cache.as_ref().is_none_or(|(at, map)| at.elapsed() > too_old || (want_fresh && !map.contains_key(&pid) && at.elapsed() > too_old)) {
         *cache = Some((Instant::now(), running_services()));
     }
     cache.as_ref().and_then(|(_, map)| map.get(&pid).cloned()).unwrap_or_default()
@@ -118,9 +136,13 @@ fn services_of(pid: u32) -> Vec<String> {
 pub fn resolve(pid: u32) -> AppInfo {
     let unnamed = |id: &str, name: &str, system: bool| AppInfo { id: id.into(), name: name.into(), system, protected: system, ..Default::default() };
     if pid == 0 || pid == 4 { return unnamed("kernel", "Windows kernel", true); }
-    let services = services_of(pid);
+    let mut services = services_of(pid, false);
     match image_path(pid) {
-        Some(path) => describe(&path, services),
+        Some(path) => {
+            // a service host that just started is missing from the older list
+            if services.is_empty() && path.to_lowercase().ends_with("\\svchost.exe") { services = services_of(pid, true); }
+            describe(&path, services)
+        }
         // protected processes hide their path, but their services still name them
         None if !services.is_empty() => describe(r"C:\Windows\System32\svchost.exe", services),
         None => unnamed("unknown", "Unknown program", false),

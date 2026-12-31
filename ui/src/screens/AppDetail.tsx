@@ -4,6 +4,7 @@ import { useBridge, useQuery } from '../bridge/context'
 import { PROTECTED_REASON } from '../bridge/sample'
 import RangePicker from '../charts/RangePicker'
 import UsageChart from '../charts/UsageChart'
+import Coverage from '../charts/Coverage'
 import ErrorNotice from '../shell/ErrorNotice'
 import { formatBytes } from '../lib/format'
 import BlockSwitch from './BlockSwitch'
@@ -38,6 +39,7 @@ export default function AppDetail({ id }: { id: string }) {
       <section className="panel space-y-4">
         <RangePicker value={range} onChange={setRange} />
         <p className="font-display text-2xl font-semibold">{formatBytes(usage.total.down + usage.total.up)}</p>
+        <Coverage usage={usage} />
         <UsageChart buckets={usage.buckets} range={range} />
       </section>
       <section className="panel"><ConnectionTable rows={connections.filter(c => c.appId === id).slice(0, 20)} apps={apps} caption="Recent connections" /></section>

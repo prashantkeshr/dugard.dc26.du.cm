@@ -1,20 +1,18 @@
 //! Dhurta Guard's engine, read-only: it measures and records, and blocks nothing.
 use guard_engine::api::Engine;
 use guard_engine::store::Store;
-use guard_engine::{etw, pipe, procs, system, web};
-use std::path::PathBuf;
+use guard_engine::{capture, etw, pipe, procs, secure, system, web};
 use std::sync::Arc;
 use std::time::Duration;
 
 const WEB_PORT: u16 = 19301;
 
-fn data_folder() -> PathBuf {
+fn chosen_folder() -> Option<String> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if arg == "--data" { if let Some(folder) = args.next() { return folder.into(); } }
+        if arg == "--data" { return args.next(); }
     }
-    // per user, so one person's history is not readable by others on the PC
-    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into())).join("Dhurta Guard")
+    None
 }
 
 #[tokio::main]
@@ -28,15 +26,19 @@ async fn main() {
 async fn run() -> Result<(), String> {
     // taking the pipe first also proves no other engine is running
     let server = pipe::bind(pipe::PIPE)?;
-    let folder = data_folder();
-    std::fs::create_dir_all(&folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
+    // per user, and writable by administrators only when the engine is elevated
+    let folder = secure::data_folder(etw::is_elevated(), chosen_folder())?;
     let store = Store::open(&folder.join("history.db"))?;
     let engine = Arc::new(Engine::new(store, Box::new(procs::resolve), system::local_addresses()));
 
-    let _capture = match etw::start(engine.clone()) {
-        Ok(session) => Some(session),
-        Err(problem) => { engine.set_problem(&problem); println!("{problem}"); None }
-    };
+    // until the session is up, nothing counts as measured
+    engine.set_problem("Measuring is starting");
+    let capturing = engine.clone();
+    std::thread::spawn(move || loop {
+        capture::cycle(&capturing, || etw::start(capturing.clone()));
+        if let Some(problem) = capturing.problem() { println!("{problem}"); }
+        std::thread::sleep(Duration::from_secs(5));
+    });
 
     let web = web::start(engine.clone(), WEB_PORT).or_else(|_| web::start(engine.clone(), 0))?;
     let linker = web.clone();
@@ -55,6 +57,7 @@ async fn run() -> Result<(), String> {
             if seconds % 2 == 0 {
                 for (pid, remote) in system::tcp_connections() { ticking.on_connection(pid, remote, now); }
             }
+            if seconds % 10 == 0 { ticking.refresh(now); }
             if seconds % 30 == 0 { ticking.set_locals(system::local_addresses()); }
             if seconds % 3600 == 0 { ticking.tidy(now); }
             ticking.tick(now);

@@ -21,7 +21,7 @@ pub struct AppInfo {
 }
 
 #[derive(Serialize, Clone, Debug)]
-pub struct Bucket { pub start: i64, pub down: u64, pub up: u64 }
+pub struct Bucket { pub start: i64, pub down: u64, pub up: u64, pub measured: bool }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -29,7 +29,7 @@ pub struct AppBytes { pub app_id: String, pub down: u64, pub up: u64 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct Usage { pub range: String, pub since: i64, pub total: Bytes, pub buckets: Vec<Bucket>, pub by_app: Vec<AppBytes> }
+pub struct Usage { pub range: String, pub since: i64, pub measured_since: Option<i64>, pub total: Bytes, pub buckets: Vec<Bucket>, pub by_app: Vec<AppBytes> }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]

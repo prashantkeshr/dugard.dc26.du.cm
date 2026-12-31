@@ -9,6 +9,7 @@ import WorldMap from '../map/WorldMap'
 import { countryName } from '../map/countries'
 import { errorText } from '../lib/errors'
 import { appHref } from '../lib/links'
+import Coverage from '../charts/Coverage'
 import ErrorNotice from '../shell/ErrorNotice'
 import { formatBytes, formatSpeed } from '../lib/format'
 
@@ -45,6 +46,7 @@ export default function Overview() {
             <p className={`text-sm font-semibold ${on && bridge.canBlock ? 'text-good' : 'text-warn'}`}>{!bridge.canBlock ? 'Monitoring only. Nothing is blocked yet' : on ? 'Protection is on' : 'Protection is paused'}</p>
             <p data-testid="today-total" className="font-display text-5xl font-semibold">{formatBytes(usage.total.down + usage.total.up)}</p>
             <p className="text-sm text-dim">used today</p>
+            <Coverage usage={usage} />
           </div>
           <dl className="flex gap-6 text-right">
             <div><dt className="text-xs text-dim">Downloading</dt><dd data-testid="live-down" className="text-xl font-semibold text-down">{last ? formatSpeed(last.total.down) : 'Waiting'}</dd></div>
