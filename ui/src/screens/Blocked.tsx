@@ -34,6 +34,8 @@ export default function Blocked() {
   const bridge = useBridge()
   const [range, setRange] = useState<Range>('7d')
   const [problem, setProblem] = useState<string | null>(null)
+  // switching a list changes Windows' settings, which takes a few seconds
+  const [busy, setBusy] = useState<string | null>(null)
   const q = useQuery(() => Promise.all([bridge.blockEvents(range), bridge.blocklists()]), [bridge, range], 5000)
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   if (!q.data) return <p className="text-dim">Loading…</p>
@@ -41,7 +43,7 @@ export default function Blocked() {
   const hosts = new Map<string, number>()
   for (const e of events) hosts.set(e.host, (hosts.get(e.host) ?? 0) + 1)
   const top = [...hosts].sort((a, b) => b[1] - a[1]).slice(0, 8)
-  if (!bridge.canBlock) return <section className="panel text-sm">Blocking is not available yet. Guard is only measuring what your programs do.</section>
+  if (!bridge.canBlock) return <section className="panel text-sm">Blocking needs the engine to run as administrator. Until then Guard only measures.</section>
   return (
     <>
       <RangePicker value={range} onChange={setRange} />
@@ -65,11 +67,15 @@ export default function Blocked() {
             <li key={l.id} className="flex items-center gap-4 py-3">
               <div className="flex-1">
                 <p className="text-sm font-medium">{l.name}</p>
-                <p className="text-xs text-dim">{l.domains.toLocaleString()} addresses</p>
+                <p className="text-xs text-dim">{busy === l.id ? 'Applying…' : `${l.domains.toLocaleString()} domains, and everything under them`}</p>
                 {l.kind === 'telemetry' && l.enabled && <p className="text-xs text-warn">This can stop some Windows features or updates</p>}
               </div>
-              <input type="checkbox" role="switch" aria-label={l.name} checked={l.enabled} className="h-4 w-4 accent-accent"
-                onChange={() => { setProblem(null); bridge.setListEnabled(l.id, !l.enabled).then(q.reload, (e: unknown) => setProblem(errorText(e))) }} />
+              <input type="checkbox" role="switch" aria-label={l.name} checked={l.enabled} disabled={busy !== null} className="h-4 w-4 accent-accent"
+                onChange={() => {
+                  setProblem(null)
+                  setBusy(l.id)
+                  bridge.setListEnabled(l.id, !l.enabled).then(q.reload, (e: unknown) => setProblem(errorText(e))).finally(() => setBusy(null))
+                }} />
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
 //! History on disk. Traffic is kept per minute, then rolled into quarter hours,
 //! which still line up with local midnight in every time zone.
-use crate::model::{AppBytes, AppInfo, Bucket, Bytes, Settings, Usage};
+use crate::model::{AppBytes, AppInfo, BlockEvent, Bucket, Bytes, Settings, Usage};
 use chrono::{Days, Local, NaiveTime, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
@@ -26,6 +26,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY, info TEXT);
              CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
              CREATE TABLE IF NOT EXISTS measured(start INTEGER PRIMARY KEY, end INTEGER);
+             CREATE TABLE IF NOT EXISTS blocked(id TEXT PRIMARY KEY, info TEXT);
+             CREATE TABLE IF NOT EXISTS events(at INTEGER, app TEXT, host TEXT, reason TEXT, list TEXT);
              PRAGMA secure_delete=ON;",
         ).map_err(text)?;
         Ok(Store { db })
@@ -112,12 +114,51 @@ impl Store {
     pub fn prune(&self, now: i64, days: u32) -> Result<()> {
         self.db.execute("DELETE FROM usage WHERE start < ?1", params![now - i64::from(days) * DAY]).map_err(text)?;
         self.db.execute("DELETE FROM measured WHERE end < ?1", params![now - i64::from(days) * DAY]).map_err(text)?;
+        self.db.execute("DELETE FROM events WHERE at < ?1", params![now - i64::from(days) * DAY]).map_err(text)?;
+        self.db.execute("DELETE FROM events WHERE rowid <= (SELECT MAX(rowid) FROM events) - 50000", []).map_err(text)?;
         Ok(())
     }
 
     pub fn clear(&self, now: i64) -> Result<()> {
-        self.db.execute_batch("DELETE FROM usage; DELETE FROM apps; DELETE FROM measured; PRAGMA wal_checkpoint(TRUNCATE);").map_err(text)?;
+        self.db.execute_batch("DELETE FROM usage; DELETE FROM apps; DELETE FROM measured; DELETE FROM events; PRAGMA wal_checkpoint(TRUNCATE);").map_err(text)?;
         self.set("since", &now.to_string())
+    }
+
+    /// Blocked programs are kept apart from history, so clearing it does not unblock them.
+    pub fn set_blocked(&self, app: &AppInfo, blocked: bool) -> Result<()> {
+        if blocked {
+            self.db.execute("INSERT OR REPLACE INTO blocked VALUES(?1, ?2)", params![app.id, serde_json::to_string(app).map_err(text)?]).map_err(text)?;
+        } else {
+            self.db.execute("DELETE FROM blocked WHERE id = ?1", params![app.id]).map_err(text)?;
+        }
+        Ok(())
+    }
+
+    pub fn blocked(&self) -> Result<Vec<AppInfo>> { self.infos("SELECT info FROM blocked ORDER BY id") }
+
+    pub fn lists(&self) -> Result<Vec<String>> {
+        Ok(self.value("lists")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    pub fn set_lists(&self, ids: &[String]) -> Result<()> { self.set("lists", &serde_json::to_string(ids).map_err(text)?) }
+    pub fn paused(&self) -> Result<bool> { Ok(self.value("paused")?.as_deref() == Some("1")) }
+    pub fn set_paused(&self, paused: bool) -> Result<()> { self.set("paused", if paused { "1" } else { "0" }) }
+
+    pub fn add_event(&self, event: &BlockEvent) -> Result<()> {
+        self.db.execute("INSERT INTO events VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![event.at, event.app_id, event.host, event.reason, event.list_id]).map_err(text)?;
+        Ok(())
+    }
+
+    pub fn events(&self, range: &str, now: i64) -> Result<Vec<BlockEvent>> {
+        let first = bucket_starts(range, now)?[0];
+        let mut query = self.db.prepare_cached(
+            "SELECT at, app, host, reason, list FROM events WHERE at >= ?1 ORDER BY at DESC, rowid LIMIT 5000").map_err(text)?;
+        let rows = query.query_map(params![first], |r| Ok(BlockEvent {
+            at: r.get(0)?, app_id: r.get(1)?, host: r.get(2)?,
+            reason: if r.get::<_, String>(3)? == "app" { "app" } else { "list" }, list_id: r.get(4)?,
+        })).map_err(text)?;
+        rows.collect::<std::result::Result<_, _>>().map_err(text)
     }
 
     pub fn row_count(&self) -> Result<i64> {
@@ -142,7 +183,11 @@ impl Store {
     }
 
     pub fn apps(&self) -> Result<Vec<AppInfo>> {
-        let mut query = self.db.prepare_cached("SELECT info FROM apps ORDER BY id").map_err(text)?;
+        self.infos("SELECT info FROM apps ORDER BY id")
+    }
+
+    fn infos(&self, sql: &str) -> Result<Vec<AppInfo>> {
+        let mut query = self.db.prepare_cached(sql).map_err(text)?;
         let rows = query.query_map([], |r| r.get::<_, String>(0)).map_err(text)?;
         rows.map(|r| serde_json::from_str(&r.map_err(text)?).map_err(text)).collect()
     }

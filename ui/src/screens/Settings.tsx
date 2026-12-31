@@ -27,7 +27,7 @@ export default function Settings() {
     <>
       {note && <p role={note.bad ? 'alert' : 'status'} className={`panel border text-sm ${note.bad ? 'border-bad' : 'border-good'}`}>{note.text}</p>}
       <section className="panel space-y-3">
-        {check('startWithWindows', bridge.canBlock ? 'Start with Windows' : 'Start with Windows (comes with the installer)', !bridge.canBlock)}
+        {check('startWithWindows', bridge.webLink ? 'Start with Windows (comes with the installer)' : 'Start with Windows', !!bridge.webLink)}
         {check('webAccess', 'Allow opening in a web browser on this PC')}
         {bridge.webLink && s.webAccess && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -63,6 +63,10 @@ export default function Settings() {
               <li>Apps using their own encrypted DNS, including some browsers, can get past website blocking. Blocking the whole app still works.</li>
               <li>A VPN can override the DNS setting. Guard shows when this happens.</li>
               <li>One address lookup can be shared between programs, so which program asked is a best guess.</li>
+              <li>Blocking works only while the engine is running.</li>
+              <li>The built-in lists are short, so many ads and trackers still get through.</li>
+              <li>Single Windows services cannot be blocked yet. A program may lose its block after it updates.</li>
+              <li>Any program running under your account can change these settings, just as this window can.</li>
             </>
           ) : (
             <>

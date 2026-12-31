@@ -1,11 +1,16 @@
 pub mod api;
 pub mod capture;
+pub mod dns;
 pub mod etw;
+pub mod lists;
 pub mod model;
 pub mod monitor;
 pub mod pipe;
 pub mod procs;
+pub mod redirect;
 pub mod secure;
+pub mod shield;
 pub mod store;
 pub mod system;
 pub mod web;
+pub mod wfp;

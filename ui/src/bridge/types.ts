@@ -2,7 +2,7 @@ export type AppId = string
 export type Range = 'today' | '7d' | '30d' | '90d'
 /** Bytes, or bytes per second for speeds. */
 export interface Bytes { down: number; up: number }
-export interface AppInfo { id: AppId; name: string; path: string; publisher: string | null; services: string[]; system: boolean; protected: boolean; blocked: boolean }
+export interface AppInfo { id: AppId; name: string; path: string; publisher: string | null; services: string[]; system: boolean; protected: boolean; blocked: boolean; protectedReason?: string | null }
 export interface LiveSample { at: number; total: Bytes; apps: (Bytes & { appId: AppId })[] }
 export interface Usage { range: Range; since: number; measuredSince?: number | null; total: Bytes; buckets: (Bytes & { start: number; measured?: boolean })[]; byApp: (Bytes & { appId: AppId })[] }
 export interface Connection { id: string; appId: AppId; host: string | null; address: string; port: number; protocol: 'tcp' | 'udp'; country: string | null; at: number; blocked: boolean }
@@ -10,7 +10,7 @@ export interface BlockEvent { at: number; appId: AppId | null; host: string; rea
 export interface Blocklist { id: string; name: string; kind: 'trackers' | 'telemetry'; enabled: boolean; domains: number }
 /** region is ISO 3166-1 alpha-2 */
 export interface Settings { startWithWindows: boolean; webAccess: boolean; historyDays: number; region: string }
-export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'paused' | 'off'; vpnOverridesDns: boolean; problem?: string | null }
+export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'paused' | 'off'; vpnOverridesDns: boolean; canBlock?: boolean; problem?: string | null }
 export interface GuardBridge {
   /** false while the engine can only measure */
   readonly canBlock: boolean

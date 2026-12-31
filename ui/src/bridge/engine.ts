@@ -1,6 +1,6 @@
 /** The real engine, reached through `call`: a pipe in the native window, HTTP in a browser. */
 import { invoke } from '@tauri-apps/api/core'
-import type { GuardBridge, LiveSample } from './types'
+import type { GuardBridge, LiveSample, Status } from './types'
 
 export type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>
 
@@ -15,9 +15,15 @@ export const httpCall: Call = async (method, params) => {
 
 export function createEngineBridge(call: Call): GuardBridge {
   const ask = <T>(method: string, params: Record<string, unknown> = {}) => call(method, params) as Promise<T>
+  // the engine says whether it can block; until it answers, assume not
+  let canBlock = false
   return {
-    canBlock: false,
-    status: () => ask('status'),
+    get canBlock() { return canBlock },
+    status: async () => {
+      const status = await ask<Status>('status')
+      canBlock = status.canBlock === true
+      return status
+    },
     apps: () => ask('apps'),
     usage: (range, appId) => ask('usage', { range, appId }),
     connections: limit => ask('connections', { limit }),

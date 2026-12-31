@@ -6,7 +6,9 @@ fn finds_this_program() {
     assert!(me.path.to_lowercase().ends_with(".exe"), "{me:?}");
     assert!(me.name.starts_with("procs"));
     assert_eq!(me.id, me.path.to_lowercase());
-    assert!(!me.system && !me.protected);
+    // the engine never blocks itself: it forwards the address lookups
+    assert!(me.protected_reason.as_deref().unwrap().contains("Dhurta Guard"));
+    assert!(!me.system);
 }
 
 #[test]
@@ -23,7 +25,9 @@ fn service_hosts_are_told_apart() {
     let bits = procs::describe(r"C:\Windows\System32\svchost.exe", vec!["BITS".into()]);
     assert_ne!(dns.id, bits.id);
     assert_eq!(dns.name, "Windows service: Dnscache");
-    assert!(dns.protected && !bits.protected);
+    // single services cannot be blocked yet, and the reason says which is which
+    assert!(dns.protected_reason.as_deref().unwrap().contains("Windows needs"));
+    assert!(bits.protected_reason.as_deref().unwrap().contains("not supported yet"));
 }
 
 #[test]

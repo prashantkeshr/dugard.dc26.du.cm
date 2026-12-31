@@ -21,7 +21,7 @@ async fn one_request_per_line() {
             answers.push(serde_json::from_str::<serde_json::Value>(&line).unwrap());
         }
         assert_eq!(answers[0]["ok"]["source"], "engine");
-        assert!(answers[1]["error"].as_str().unwrap().contains("next stage"));
+        assert!(answers[1]["error"].as_str().unwrap().contains("as administrator to block"));
         assert!(answers[2]["error"].is_string());
     }
 }

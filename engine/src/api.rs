@@ -1,13 +1,17 @@
 //! The engine's one entry point: both the pipe and the web server call `dispatch`.
-use crate::model::{AppBytes, AppInfo, Bytes, Connection, LiveSample};
+use crate::lists;
+use crate::model::{AppBytes, AppInfo, BlockEvent, Blocklist, Bytes, Connection, LiveSample};
+use crate::shield::Shield;
 use crate::monitor::{End, Monitor, Seen};
 use crate::store::{Result, Store};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
-pub const NOT_YET: &str = "Blocking arrives in the next stage";
+pub const CANNOT_BLOCK: &str = "Run Dhurta Guard's engine as administrator to block";
+/// Repeats of the same block within this time are one event.
+const SAME_EVENT_MS: i64 = 10_000;
 
 pub type Resolve = Box<dyn Fn(u32) -> AppInfo + Send + Sync>;
 
@@ -23,6 +27,10 @@ pub struct Engine {
     last_tick: Mutex<Option<i64>>,
     problem: Mutex<Option<String>>,
     link: Mutex<Option<Box<dyn Fn() -> Result<String> + Send + Sync>>>,
+    shield: Mutex<Option<Box<dyn Shield>>>,
+    /// Domains refused right now; the lookup filter reads this without touching the shield.
+    refused: RwLock<HashSet<&'static str>>,
+    recent_events: Mutex<HashMap<String, i64>>,
 }
 
 /// A process not heard from for this long is forgotten, so its id can be looked up afresh.
@@ -35,6 +43,7 @@ impl Engine {
         Engine {
             store: Mutex::new(store), monitor: Mutex::new(monitor), programs: Mutex::default(), resolve,
             live: Mutex::default(), last_tick: Mutex::default(), problem: Mutex::default(), link: Mutex::default(),
+            shield: Mutex::default(), refused: RwLock::default(), recent_events: Mutex::default(),
         }
     }
 
@@ -82,6 +91,115 @@ impl Engine {
             let id = self.remember(info);
             if let Some(entry) = self.programs.lock().unwrap().by_pid.get_mut(&pid) { entry.1 = id; }
         }
+    }
+
+    /// Gives the engine the means to block, and puts the saved choices into effect.
+    pub fn set_shield(&self, shield: Box<dyn Shield>) {
+        let mut slot = self.shield.lock().unwrap();
+        if let Err(e) = self.apply(shield.as_ref()) { eprintln!("{e}"); }
+        *slot = Some(shield);
+    }
+
+    /// Lifts every block without changing what the user chose. For shutting down.
+    pub fn release(&self) {
+        self.refused.write().unwrap().clear();
+        if let Some(shield) = &*self.shield.lock().unwrap() {
+            if let Err(e) = shield.block_apps(&[]).and(shield.filter_domains(false)) { eprintln!("{e}"); }
+        }
+    }
+
+    fn apply(&self, shield: &dyn Shield) -> Result<()> {
+        let (paused, apps, enabled) = {
+            let store = self.store.lock().unwrap();
+            (store.paused()?, store.blocked()?, store.lists()?)
+        };
+        let domains = if paused { HashSet::new() } else { lists::domains(&enabled) };
+        let filtering = !domains.is_empty();
+        shield.block_apps(if paused { &[] } else { &apps })?;
+        // names are refused only once lookups really come to us
+        if !filtering { self.refused.write().unwrap().clear(); }
+        shield.filter_domains(filtering)?;
+        *self.refused.write().unwrap() = domains;
+        Ok(())
+    }
+
+    /// Saves a choice and enforces it; a choice that cannot be enforced is undone.
+    fn choose(&self, save: impl Fn(&Store, bool) -> Result<()>) -> Result<Value> {
+        let shield = self.shield.lock().unwrap();
+        let shield = shield.as_deref().ok_or(CANNOT_BLOCK)?;
+        save(&self.store.lock().unwrap(), false)?;
+        if let Err(problem) = self.apply(shield) {
+            save(&self.store.lock().unwrap(), true)?;
+            let _ = self.apply(shield);
+            return Err(problem);
+        }
+        Ok(Value::Null)
+    }
+
+    pub fn blocks_domain(&self, name: &str) -> bool { lists::covers(&self.refused.read().unwrap(), name) }
+
+    /// True the first time `key` is seen for a while.
+    fn fresh(&self, key: &str, at: i64) -> bool {
+        let mut recent = self.recent_events.lock().unwrap();
+        if recent.len() > 1000 { recent.clear(); }
+        let fresh = recent.get(key).is_none_or(|&last| at - last > SAME_EVENT_MS);
+        if fresh { recent.insert(key.to_string(), at); }
+        fresh
+    }
+
+    fn record(&self, event: BlockEvent) {
+        if let Err(e) = self.store.lock().unwrap().add_event(&event) { eprintln!("Could not save a block: {e}"); }
+    }
+
+    pub fn blocked_domain(&self, name: &str, at: i64) {
+        let host = name.trim_end_matches('.').to_ascii_lowercase();
+        if !self.fresh(&host, at) { return; }
+        let list_id = lists::list_of(&host).map(String::from);
+        self.record(BlockEvent { at, app_id: None, host, reason: "list", list_id });
+    }
+
+    pub fn blocked_app(&self, app_id: &str, address: IpAddr, at: i64) {
+        let address = address.to_canonical();
+        let host = self.monitor.lock().unwrap().name_of(address).unwrap_or_else(|| address.to_string());
+        if !self.fresh(&format!("{app_id} {host}"), at) { return; }
+        self.record(BlockEvent { at, app_id: Some(app_id.to_string()), host, reason: "app", list_id: None });
+    }
+
+    fn apps(&self) -> Result<Vec<AppInfo>> {
+        let store = self.store.lock().unwrap();
+        let mut apps = store.apps()?;
+        for mut chosen in store.blocked()? {
+            chosen.blocked = true;
+            match apps.iter_mut().find(|a| a.id == chosen.id) {
+                Some(known) => known.blocked = true,
+                None => apps.push(chosen),
+            }
+        }
+        Ok(apps)
+    }
+
+    fn block_app(&self, id: &str, blocked: bool) -> Result<Value> {
+        let app = self.apps()?.into_iter().find(|a| a.id == id).ok_or("Guard does not know that program")?;
+        if blocked && app.protected { return Err(app.protected_reason.clone().unwrap_or_else(|| "Windows needs this to connect".into())); }
+        if blocked && app.path.is_empty() { return Err("Guard does not know where that program is".into()); }
+        self.choose(|store, undo| store.set_blocked(&app, blocked != undo))
+    }
+
+    fn enable_list(&self, id: &str, enabled: bool) -> Result<Value> {
+        if !lists::LISTS.iter().any(|l| l.id == id) { return Err("There is no such list".into()); }
+        let before = self.store.lock().unwrap().lists()?;
+        let mut after: Vec<String> = before.iter().filter(|l| *l != id).cloned().collect();
+        if enabled { after.push(id.to_string()); }
+        self.choose(|store, undo| store.set_lists(if undo { &before } else { &after }))
+    }
+
+    fn status(&self) -> Result<Value> {
+        let problem = self.problem.lock().unwrap().clone();
+        let shield = self.shield.lock().unwrap();
+        let paused = self.store.lock().unwrap().paused()?;
+        let protection = match &*shield { None => "off", Some(_) if paused => "paused", Some(_) => "on" };
+        let vpn = shield.as_ref().is_some_and(|s| s.vpn_overrides());
+        Ok(json!({ "source": "engine", "protection": protection, "vpnOverridesDns": vpn, "canBlock": shield.is_some(), "problem": problem }))
     }
 
     pub fn on_send(&self, pid: u32, protocol: &'static str, size: u32, source: End, destination: End, at: i64) {
@@ -138,15 +256,23 @@ impl Engine {
 
     pub fn dispatch(&self, method: &str, params: &Value, now: i64) -> Result<Value> {
         let text = |key: &str| params.get(key).and_then(Value::as_str);
+        let flag = |key: &str| params.get(key).and_then(Value::as_bool).ok_or_else(|| "On or off?".to_string());
         match method {
-            "status" => Ok(json!({ "source": "engine", "protection": "off", "vpnOverridesDns": false, "canBlock": false, "problem": *self.problem.lock().unwrap() })),
-            "apps" => to_json(&self.store.lock().unwrap().apps()?),
+            "status" => self.status(),
+            "apps" => to_json(&self.apps()?),
             "usage" => to_json(&self.store.lock().unwrap().usage(text("range").ok_or("Which range?")?, text("appId"), now)?),
             "connections" => {
                 let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(80).min(500) as usize;
+                let blocked: HashSet<String> = {
+                    let shielded = self.shield.lock().unwrap().is_some();
+                    let store = self.store.lock().unwrap();
+                    let enforced = shielded && !store.paused()?;
+                    if enforced { store.blocked()?.into_iter().map(|a| a.id).collect() } else { HashSet::new() }
+                };
                 let monitor = self.monitor.lock().unwrap();
                 let rows: Vec<Connection> = monitor.recent(limit).into_iter().map(|c| Connection {
                     id: format!("{}-{}-{}-{}", c.pid, c.remote.0, c.remote.1, c.protocol),
+                    blocked: blocked.contains(&c.app_id),
                     app_id: c.app_id,
                     host: monitor.name_of(c.remote.0),
                     address: c.remote.0.to_canonical().to_string(),
@@ -154,7 +280,6 @@ impl Engine {
                     protocol: c.protocol,
                     country: None,
                     at: c.at,
-                    blocked: false,
                 }).collect();
                 to_json(&rows)
             }
@@ -162,7 +287,13 @@ impl Engine {
                 Some(problem) => Err(problem),
                 None => to_json(&*self.live.lock().unwrap()),
             },
-            "blockEvents" | "blocklists" => Ok(json!([])),
+            "blockEvents" => to_json(&self.store.lock().unwrap().events(text("range").ok_or("Which range?")?, now)?),
+            "blocklists" => {
+                let enabled = self.store.lock().unwrap().lists()?;
+                to_json(&lists::LISTS.iter().map(|l| Blocklist {
+                    id: l.id, name: l.name, kind: l.kind, domains: l.domains.len(), enabled: enabled.iter().any(|e| e == l.id),
+                }).collect::<Vec<_>>())
+            }
             "settings" => to_json(&self.store.lock().unwrap().settings()?),
             "updateSettings" => {
                 self.store.lock().unwrap().update_settings(params.get("patch").ok_or("Nothing to change")?)?;
@@ -178,7 +309,14 @@ impl Engine {
                 Some(make) => Ok(json!(make()?)),
                 None => Err("Web access is not running".into()),
             },
-            "setAppBlocked" | "setListEnabled" | "setProtection" => Err(NOT_YET.into()),
+            "setAppBlocked" | "setListEnabled" | "setProtection" if self.shield.lock().unwrap().is_none() => Err(CANNOT_BLOCK.into()),
+            "setAppBlocked" => self.block_app(text("id").ok_or("Which program?")?, flag("blocked")?),
+            "setListEnabled" => self.enable_list(text("id").ok_or("Which list?")?, flag("enabled")?),
+            "setProtection" => {
+                let on = flag("on")?;
+                let was = self.store.lock().unwrap().paused()?;
+                self.choose(|store, undo| store.set_paused(if undo { was } else { !on }))
+            }
             _ => Err(format!("Unknown request {method}")),
         }
     }

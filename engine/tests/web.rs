@@ -48,7 +48,7 @@ fn api_needs_session_origin_and_host() {
     assert_eq!(send(web.port, "POST", "/api/status", &[("Host", "evil.example"), ("Origin", "http://evil.example"), ("Cookie", &cookie)], "{}").0, 403);
     let refused = send(web.port, "POST", "/api/setProtection", &[("Origin", &origin), ("Cookie", &cookie)], "{}");
     assert_eq!(refused.0, 400);
-    assert!(refused.1.contains("next stage"));
+    assert!(refused.1.contains("as administrator to block"));
 }
 
 #[test]

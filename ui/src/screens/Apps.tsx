@@ -47,7 +47,7 @@ function AppList() {
                 <div className="min-w-40 flex-1">
                   <a href={appHref(a.id)} title={a.name} className="block truncate font-medium hover:underline">{a.name}</a>
                   <p className="truncate text-xs text-dim">{a.publisher ?? 'Unknown publisher'}</p>
-                  {a.protected && <p className="text-xs text-warn">{PROTECTED_REASON}</p>}
+                  {a.protected && bridge.canBlock && <p className="text-xs text-warn">{a.protectedReason ?? PROTECTED_REASON}</p>}
                 </div>
                 <span className="hidden sm:block"><Sparkline values={series} /></span>
                 <p className="w-28 text-right text-sm">{series.length ? formatSpeed(series[series.length - 1]) : 'Waiting'}<span className="block text-xs text-dim">{formatBytes(total(a.id))} today</span></p>

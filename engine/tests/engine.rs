@@ -1,4 +1,4 @@
-use guard_engine::api::{Engine, NOT_YET};
+use guard_engine::api::{Engine, CANNOT_BLOCK};
 use guard_engine::model::AppInfo;
 use guard_engine::store::Store;
 use serde_json::{json, Value};
@@ -61,10 +61,12 @@ fn it_is_honest_about_being_read_only() {
     let status = call(&e, "status", json!({}));
     assert_eq!((status["source"].as_str(), status["protection"].as_str(), status["canBlock"].as_bool()), (Some("engine"), Some("off"), Some(false)));
     for method in ["setAppBlocked", "setListEnabled", "setProtection"] {
-        assert_eq!(e.dispatch(method, &json!({}), NOW).unwrap_err(), NOT_YET);
+        e.on_connection(1, (ip("93.184.216.34"), 443), NOW);
+        let params = json!({ "id": if method == "setListEnabled" { "trackers" } else { "app1" }, "blocked": true, "enabled": true, "on": true });
+        assert_eq!(e.dispatch(method, &params, NOW).unwrap_err(), CANNOT_BLOCK);
     }
     assert_eq!(call(&e, "blockEvents", json!({ "range": "7d" })), json!([]));
-    assert_eq!(call(&e, "blocklists", json!({})), json!([]));
+    assert_eq!(call(&e, "blocklists", json!({})).as_array().unwrap().len(), 3);
     assert!(e.dispatch("nonsense", &json!({}), NOW).is_err());
 }
 

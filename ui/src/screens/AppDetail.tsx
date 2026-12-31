@@ -31,7 +31,7 @@ export default function AppDetail({ id }: { id: string }) {
           <h3 className="min-w-0 break-words font-display text-xl font-semibold">{app.name}</h3>
           <BlockSwitch app={app} onError={setProblem} onChanged={q.reload} />
         </div>
-        {app.protected && <p className="text-sm text-warn">{PROTECTED_REASON}</p>}
+        {app.protected && bridge.canBlock && <p className="text-sm text-warn">{app.protectedReason ?? PROTECTED_REASON}</p>}
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
           {facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-dim">{k}</dt><dd className="break-all">{v}</dd></div>)}
         </dl>

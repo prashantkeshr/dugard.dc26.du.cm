@@ -9,6 +9,7 @@ impl Bytes {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AppInfo {
     pub id: String,
     pub name: String,
@@ -18,6 +19,8 @@ pub struct AppInfo {
     pub system: bool,
     pub protected: bool,
     pub blocked: bool,
+    /// Why `protected` is set, in words for the user.
+    pub protected_reason: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -55,3 +58,10 @@ impl Default for Settings {
 
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct LiveSample { pub at: i64, pub total: Bytes, pub apps: Vec<AppBytes> }
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockEvent { pub at: i64, pub app_id: Option<String>, pub host: String, pub reason: &'static str, pub list_id: Option<String> }
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Blocklist { pub id: &'static str, pub name: &'static str, pub kind: &'static str, pub enabled: bool, pub domains: usize }

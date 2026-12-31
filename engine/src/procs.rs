@@ -80,6 +80,19 @@ fn file_names(path: &str) -> (Option<String>, Option<String>) {
     found
 }
 
+/// Programs that must not, or cannot yet, be blocked.
+fn reason(path: &str, file: &str, services: &[String], shared: bool) -> Option<&'static str> {
+    const NEEDED: &str = "Windows needs this to connect";
+    let file = file.to_ascii_lowercase();
+    let own = std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().eq_ignore_ascii_case(path));
+    if own { return Some("Dhurta Guard needs this to look up addresses"); }
+    if services.iter().any(|s| s.eq_ignore_ascii_case("Dnscache") || s.eq_ignore_ascii_case("Dhcp")) { return Some(NEEDED); }
+    if shared { return Some("Blocking a single Windows service is not supported yet"); }
+    if file == "svchost.exe" || file == "lsass.exe" { return Some(NEEDED); }
+    let security = ["msmpeng.exe", "nissrv.exe", "mpdefendercoreservice.exe", "mssense.exe", "securityhealthservice.exe"];
+    (security.contains(&file.as_str()) || path.to_ascii_lowercase().contains(r"\windows defender")).then_some("Guard does not block your security software")
+}
+
 /// `publisher` is what the file says about itself, not a checked signature.
 pub fn describe(path: &str, services: Vec<String>) -> AppInfo {
     let file = path.rsplit('\\').next().unwrap_or(path);
@@ -92,7 +105,8 @@ pub fn describe(path: &str, services: Vec<String>) -> AppInfo {
         path: path.to_string(),
         publisher: company,
         system: path.to_lowercase().starts_with(&windows),
-        protected: services.iter().any(|s| s.eq_ignore_ascii_case("Dnscache") || s.eq_ignore_ascii_case("Dhcp")),
+        protected: reason(path, file, &services, shared).is_some(),
+        protected_reason: reason(path, file, &services, shared).map(String::from),
         services,
         blocked: false,
     }
@@ -134,7 +148,9 @@ fn services_of(pid: u32, want_fresh: bool) -> Vec<String> {
 }
 
 pub fn resolve(pid: u32) -> AppInfo {
-    let unnamed = |id: &str, name: &str, system: bool| AppInfo { id: id.into(), name: name.into(), system, protected: system, ..Default::default() };
+    let unnamed = |id: &str, name: &str, system: bool| AppInfo {
+        id: id.into(), name: name.into(), system, protected: true, protected_reason: Some("This is not a single program".into()), ..Default::default()
+    };
     if pid == 0 || pid == 4 { return unnamed("kernel", "Windows kernel", true); }
     let mut services = services_of(pid, false);
     match image_path(pid) {
