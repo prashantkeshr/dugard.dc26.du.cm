@@ -1,0 +1,59 @@
+import { useState } from 'react'
+import type { Settings as Prefs } from '../bridge/types'
+import { useBridge, useQuery } from '../bridge/context'
+import { countryName } from '../map/countries'
+import ErrorNotice from '../shell/ErrorNotice'
+
+const REGIONS = ['AE', 'AU', 'BR', 'CA', 'CN', 'DE', 'FR', 'GB', 'ID', 'IN', 'JP', 'NG', 'PK', 'RU', 'SG', 'US', 'ZA']
+
+export default function Settings() {
+  const bridge = useBridge()
+  const [asking, setAsking] = useState(false)
+  const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null)
+  const q = useQuery(() => bridge.settings(), [bridge])
+  if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
+  const s = q.data
+  if (!s) return <p className="text-dim">Loading…</p>
+  const failed = (e: Error) => setNote({ bad: true, text: e.message })
+  const save = (patch: Partial<Prefs>) => { setNote(null); bridge.updateSettings(patch).then(q.reload, failed) }
+  const check = (key: 'startWithWindows' | 'webAccess', label: string) => (
+    <label className="flex items-center gap-3 py-2 text-sm">
+      <input type="checkbox" className="h-4 w-4 accent-accent" checked={s[key]} onChange={() => save({ [key]: !s[key] })} />{label}
+    </label>
+  )
+  return (
+    <>
+      {note && <p role={note.bad ? 'alert' : 'status'} className={`panel border text-sm ${note.bad ? 'border-bad' : 'border-good'}`}>{note.text}</p>}
+      <section className="panel space-y-3">
+        {check('startWithWindows', 'Start with Windows')}
+        {check('webAccess', 'Allow opening in a web browser on this PC')}
+        <label className="flex flex-wrap items-center gap-3 text-sm">Keep history for
+          <select className="field" value={s.historyDays} onChange={e => save({ historyDays: Number(e.target.value) })}>
+            {[30, 90, 365].map(d => <option key={d} value={d}>{d} days</option>)}
+          </select>
+        </label>
+        <label className="flex flex-wrap items-center gap-3 text-sm">Your country on the map
+          <select className="field" value={s.region} onChange={e => save({ region: e.target.value })}>
+            {[...new Set([...REGIONS, s.region])].map(c => <option key={c} value={c}>{countryName(c)}</option>)}
+          </select>
+        </label>
+        {asking ? (
+          <p className="flex flex-wrap items-center gap-2 text-sm">Delete all saved history? This cannot be undone.
+            <button type="button" className="btn border-bad text-bad" onClick={() => { setAsking(false); bridge.clearHistory().then(() => setNote({ bad: false, text: 'History cleared' }), failed) }}>Yes, delete it</button>
+            <button type="button" className="btn" onClick={() => setAsking(false)}>Keep it</button>
+          </p>
+        ) : <button type="button" className="btn" onClick={() => setAsking(true)}>Clear history</button>}
+      </section>
+      <section className="panel space-y-2 text-sm">
+        <h3 className="font-semibold">What Guard keeps on this PC</h3>
+        <p className="text-dim">How much each program downloaded and uploaded, where it connected, and what was blocked. Nothing is sent anywhere.</p>
+        <h3 className="pt-2 font-semibold">Known limits</h3>
+        <ul className="list-disc space-y-1 pl-5 text-dim">
+          <li>Apps using their own encrypted DNS, including some browsers, can get past website blocking. Blocking the whole app still works.</li>
+          <li>A VPN can override the DNS setting. Guard shows when this happens.</li>
+          <li>One address lookup can be shared between programs, so which program asked is a best guess.</li>
+        </ul>
+      </section>
+    </>
+  )
+}

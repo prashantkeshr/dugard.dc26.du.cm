@@ -1,12 +1,13 @@
 import type { ComponentType } from 'react'
 import type { ScreenId } from '../shell/Nav'
 import Usage from './Usage'
+import Blocked from './Blocked'
+import Settings from './Settings'
 import Connections from './Connections'
 import Overview from './Overview'
 import Apps from './Apps'
 
-const Empty = () => null
 
 export const screens: Record<ScreenId, ComponentType> = {
-  overview: Overview, usage: Usage, apps: Apps, connections: Connections, blocked: Empty, settings: Empty,
+  overview: Overview, usage: Usage, apps: Apps, connections: Connections, blocked: Blocked, settings: Settings,
 }
