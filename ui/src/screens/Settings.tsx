@@ -10,6 +10,7 @@ const REGIONS = ['AE', 'AU', 'BR', 'CA', 'CN', 'DE', 'FR', 'GB', 'ID', 'IN', 'JP
 export default function Settings() {
   const bridge = useBridge()
   const [asking, setAsking] = useState(false)
+  const [link, setLink] = useState('')
   const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null)
   const q = useQuery(() => bridge.settings(), [bridge])
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
@@ -17,17 +18,24 @@ export default function Settings() {
   if (!s) return <p className="text-dim">Loading…</p>
   const failed = (e: unknown) => setNote({ bad: true, text: errorText(e) })
   const save = (patch: Partial<Prefs>) => { setNote(null); bridge.updateSettings(patch).then(q.reload, failed) }
-  const check = (key: 'startWithWindows' | 'webAccess', label: string) => (
+  const check = (key: 'startWithWindows' | 'webAccess', label: string, unavailable = false) => (
     <label className="flex items-center gap-3 py-2 text-sm">
-      <input type="checkbox" className="h-4 w-4 accent-accent" checked={s[key]} onChange={() => save({ [key]: !s[key] })} />{label}
+      <input type="checkbox" className="h-4 w-4 accent-accent" checked={s[key]} disabled={unavailable} onChange={() => save({ [key]: !s[key] })} />{label}
     </label>
   )
   return (
     <>
       {note && <p role={note.bad ? 'alert' : 'status'} className={`panel border text-sm ${note.bad ? 'border-bad' : 'border-good'}`}>{note.text}</p>}
       <section className="panel space-y-3">
-        {check('startWithWindows', 'Start with Windows')}
+        {check('startWithWindows', bridge.canBlock ? 'Start with Windows' : 'Start with Windows (comes with the installer)', !bridge.canBlock)}
         {check('webAccess', 'Allow opening in a web browser on this PC')}
+        {bridge.webLink && s.webAccess && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <button type="button" className="btn" onClick={() => bridge.webLink!().then(setLink, failed)}>Get a browser link</button>
+            {link && <input readOnly aria-label="Browser link" value={link} onFocus={e => e.target.select()} className="field min-w-0 flex-1" />}
+            {link && <span className="text-dim">Paste it into a browser on this PC. It works once.</span>}
+          </div>
+        )}
         <label className="flex flex-wrap items-center gap-3 text-sm">Keep history for
           <select className="field" value={s.historyDays} onChange={e => save({ historyDays: Number(e.target.value) })}>
             {[30, 90, 365].map(d => <option key={d} value={d}>{d} days</option>)}

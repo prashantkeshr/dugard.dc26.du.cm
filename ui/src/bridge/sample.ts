@@ -108,6 +108,7 @@ export function createSampleBridge(opts: { seed?: number; now?: () => number; em
   }
 
   return {
+    canBlock: true,
     status: () => guard(() => ({ source: 'sample', protection, vpnOverridesDns: false })),
     apps: () => guard(() => apps.map(a => ({ ...a }))),
     usage: (range, appId) => guard(() => usage(range, appId)),

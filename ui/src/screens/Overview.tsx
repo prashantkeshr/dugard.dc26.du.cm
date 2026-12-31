@@ -42,7 +42,7 @@ export default function Overview() {
       <section className="panel space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className={`text-sm font-semibold ${on ? 'text-good' : 'text-warn'}`}>{on ? 'Protection is on' : 'Protection is paused'}</p>
+            <p className={`text-sm font-semibold ${on && bridge.canBlock ? 'text-good' : 'text-warn'}`}>{!bridge.canBlock ? 'Monitoring only. Nothing is blocked yet' : on ? 'Protection is on' : 'Protection is paused'}</p>
             <p data-testid="today-total" className="font-display text-5xl font-semibold">{formatBytes(usage.total.down + usage.total.up)}</p>
             <p className="text-sm text-dim">used today</p>
           </div>
@@ -50,7 +50,7 @@ export default function Overview() {
             <div><dt className="text-xs text-dim">Downloading</dt><dd data-testid="live-down" className="text-xl font-semibold text-down">{last ? formatSpeed(last.total.down) : 'Waiting'}</dd></div>
             <div><dt className="text-xs text-dim">Uploading</dt><dd data-testid="live-up" className="text-xl font-semibold text-up">{last ? formatSpeed(last.total.up) : 'Waiting'}</dd></div>
           </dl>
-          <button type="button" className="btn" disabled={pausing} onClick={() => void protect(!on)}>{on ? 'Pause protection' : 'Resume protection'}</button>
+          {bridge.canBlock && <button type="button" className="btn" disabled={pausing} onClick={() => void protect(!on)}>{on ? 'Pause protection' : 'Resume protection'}</button>}
         </div>
         {problem && <p role="alert" className="text-sm text-bad">{problem}</p>}
         {status.vpnOverridesDns && <p className="text-sm text-warn">A VPN is handling DNS, so website blocking may not apply.</p>}
@@ -81,6 +81,7 @@ export default function Overview() {
             <button type="button" className="btn" aria-pressed={view === 'globe'} onClick={() => setView('globe')}>Globe</button>
           </div>
         </div>
+        {status.source === 'engine' && targets.length === 0 && <p className="text-sm text-dim">Countries are not shown yet: Guard has no country database.</p>}
         {view === 'map' ? <WorldMap home={settings.region} targets={targets} /> : <Globe home={settings.region} targets={targets} motion={layout.motion} />}
         <ul aria-label="Countries your programs reach" className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-dim">
           {targets.map(t => <li key={t.country}>{countryName(t.country)} <span className="text-ink">{t.count}</span></li>)}

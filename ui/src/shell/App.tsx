@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createSampleBridge } from '../bridge/sample'
+import { pickBridge } from '../bridge/pick'
 import type { GuardBridge } from '../bridge/types'
 import { BridgeProvider, useLive, useQuery, useBridge } from '../bridge/context'
 import { formatSpeed } from '../lib/format'
@@ -14,7 +14,7 @@ import { screens } from '../screens'
 const fromHash = (): ScreenId => SCREENS.find(([id]) => id === location.hash.slice(1).split('/')[0])?.[0] ?? 'overview'
 
 export default function App({ bridge }: { bridge?: GuardBridge }) {
-  const active = useMemo(() => bridge ?? createSampleBridge(), [bridge])
+  const active = useMemo(() => bridge ?? pickBridge(), [bridge])
   return <BridgeProvider bridge={active}><Shell /></BridgeProvider>
 }
 
@@ -53,6 +53,7 @@ function Shell() {
             </p>
           )}
         </header>
+        {status.data?.problem && <p role="alert" className="panel border border-warn text-sm">{status.data.problem}</p>}
         {status.error ? <ErrorNotice message={status.error} onRetry={status.reload} /> : <ScreenBoundary key={screen}><Screen /></ScreenBoundary>}
       </main>
     </div>

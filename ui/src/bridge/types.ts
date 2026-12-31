@@ -10,8 +10,12 @@ export interface BlockEvent { at: number; appId: AppId | null; host: string; rea
 export interface Blocklist { id: string; name: string; kind: 'trackers' | 'telemetry'; enabled: boolean; domains: number }
 /** region is ISO 3166-1 alpha-2 */
 export interface Settings { startWithWindows: boolean; webAccess: boolean; historyDays: number; region: string }
-export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'paused'; vpnOverridesDns: boolean }
+export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'paused' | 'off'; vpnOverridesDns: boolean; problem?: string | null }
 export interface GuardBridge {
+  /** false while the engine can only measure */
+  readonly canBlock: boolean
+  /** a one-time link for opening the same screens in a browser */
+  webLink?(): Promise<string>
   status(): Promise<Status>
   apps(): Promise<AppInfo[]>
   usage(range: Range, appId?: AppId): Promise<Usage>

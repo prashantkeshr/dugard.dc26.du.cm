@@ -41,6 +41,7 @@ export default function Blocked() {
   const hosts = new Map<string, number>()
   for (const e of events) hosts.set(e.host, (hosts.get(e.host) ?? 0) + 1)
   const top = [...hosts].sort((a, b) => b[1] - a[1]).slice(0, 8)
+  if (!bridge.canBlock) return <section className="panel text-sm">Blocking is not available yet. Guard is only measuring what your programs do.</section>
   return (
     <>
       <RangePicker value={range} onChange={setRange} />

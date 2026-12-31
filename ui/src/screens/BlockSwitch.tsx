@@ -14,6 +14,7 @@ export default function BlockSwitch({ app, onError, onChanged }: { app: AppInfo;
   const [asking, setAsking] = useState(false)
   const checked = pending ?? known.blocked
 
+  if (!bridge.canBlock) return null
   const change = async (next: boolean) => {
     setAsking(false)
     setPending(next)
