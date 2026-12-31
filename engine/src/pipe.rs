@@ -19,8 +19,8 @@ pub fn descriptor(user: &str, elevated: bool) -> String {
     format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;{rights};;;{user})")
 }
 
-fn create(name: &str, first: bool) -> Result<NamedPipeServer> {
-    let rules = Descriptor::new(&descriptor(&current_user_sid()?, crate::etw::is_elevated()))?;
+fn create(name: &str, user: &str, first: bool) -> Result<NamedPipeServer> {
+    let rules = Descriptor::new(&descriptor(user, crate::etw::is_elevated()))?;
     let mut attributes = rules.attributes();
     unsafe {
         ServerOptions::new()
@@ -32,16 +32,24 @@ fn create(name: &str, first: bool) -> Result<NamedPipeServer> {
 }
 
 /// Fails if anything already owns the name.
-pub fn bind(name: &str) -> Result<NamedPipeServer> { create(name, true) }
+pub fn bind(name: &str) -> Result<NamedPipeServer> { bind_for(name, &current_user_sid()?) }
+pub fn bind_for(name: &str, user: &str) -> Result<NamedPipeServer> { create(name, user, true) }
 
-pub async fn serve(engine: Arc<Engine>, name: String, mut server: NamedPipeServer) {
+pub async fn serve(engine: Arc<Engine>, name: String, server: NamedPipeServer) {
+    match current_user_sid() {
+        Ok(user) => serve_for(engine, name, user, server).await,
+        Err(e) => eprintln!("{e}"),
+    }
+}
+
+pub async fn serve_for(engine: Arc<Engine>, name: String, user: String, mut server: NamedPipeServer) {
     loop {
         if server.connect().await.is_err() {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             continue;
         }
         let next = loop {
-            match create(&name, false) {
+            match create(&name, &user, false) {
                 Ok(next) => break next,
                 Err(e) => { eprintln!("{e}"); tokio::time::sleep(std::time::Duration::from_secs(1)).await; }
             }

@@ -93,12 +93,12 @@ pub fn startup_script(saved: &[Saved]) -> String {
         .map(|s| format!("try {{ {}; if (-not $a) {{ $left++ }} elseif (& {{ {POINTS_HERE} }}) {{ $left++ }} }} catch {{ $left++ }}; ", find(&s.guid)))
         .collect();
     format!(
-        "if (Get-Process -Name guard-engine -ErrorAction SilentlyContinue) {{ exit }}; for ($i = 0; $i -lt 24; $i++) {{ {}; $left = 0; {check}if ($left -eq 0) {{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false; exit }}; Start-Sleep -Seconds 5 }}",
+        "if (Get-Process -Name guard-engine -ErrorAction SilentlyContinue) {{ exit }}; for ($i = 0; $i -lt 24; $i++) {{ if (Get-Process -Name guard-engine -ErrorAction SilentlyContinue) {{ exit }}; {}; $left = 0; {check}if ($left -eq 0) {{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false; exit }}; Start-Sleep -Seconds 5 }}",
         restore_script(saved),
     )
 }
 
-fn system_folder() -> PathBuf {
+pub fn system_folder() -> PathBuf {
     let mut buffer = [0u16; 260];
     let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
     PathBuf::from(String::from_utf16_lossy(&buffer[..length]))
@@ -512,5 +512,7 @@ impl Redirector {
         }
         let vpn = now.iter().any(|a| !a.physical && a.up && !a.dns.is_empty() && !points_here(a));
         self.health.vpn.store(vpn, Ordering::SeqCst);
+        // never claim filtering on an adapter whose servers someone else set
+        self.health.report((!state.left_alone.is_empty()).then(|| "Website blocking is off on a connection whose DNS servers were changed. Switch a list off and on to take it back".to_string()));
     }
 }

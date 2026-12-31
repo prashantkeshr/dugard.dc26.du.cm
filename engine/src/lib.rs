@@ -9,6 +9,7 @@ pub mod pipe;
 pub mod procs;
 pub mod redirect;
 pub mod secure;
+pub mod service;
 pub mod shield;
 pub mod store;
 pub mod system;

@@ -4,7 +4,8 @@ use guard_engine::redirect::{self, Health, Redirector, Windows};
 use guard_engine::shield::WindowsShield;
 use guard_engine::store::Store;
 use guard_engine::wfp::Wfp;
-use guard_engine::{capture, etw, pipe, procs, secure, system, web};
+use guard_engine::{capture, etw, pipe, procs, secure, service, system, web};
+use tokio::sync::oneshot;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +38,38 @@ fn shield(engine: &Arc<Engine>, folder: PathBuf) -> Result<Arc<Redirector>, Stri
     Ok(dns)
 }
 
+/// Everything but running the engine from a console.
+fn command() -> Option<Result<(), String>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let folder = || secure::data_folder(etw::is_elevated(), None);
+    match args.first().map(String::as_str) {
+        Some("--restore-dns") => Some(folder().and_then(|f| redirect::restore(&machine_folder(&f), &Windows::default()))),
+        Some("--watch") => Some(args.get(1).and_then(|p| p.parse().ok()).ok_or_else(|| "Which process?".to_string())
+            .and_then(|pid| redirect::watch(pid, &machine_folder(&folder()?)))),
+        Some("install-service") => Some(require_administrator().and_then(|_| service::install(&secure::current_user_sid()?))),
+        Some("uninstall-service") => Some(require_administrator().and_then(|_| service::uninstall())),
+        Some("service") => Some(match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("--user"), Some(user)) => service::host(user.clone(), as_service),
+            _ => Err("Which user?".into()),
+        }),
+        _ => None,
+    }
+}
+
+fn require_administrator() -> Result<(), String> {
+    if etw::is_elevated() { Ok(()) } else { Err("Run this as administrator".into()) }
+}
+
+fn as_service(user: String, stop: oneshot::Receiver<()>) -> Result<(), String> {
+    let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    runtime.block_on(run(Some(user), async move { let _ = stop.await; Ok(()) }))
+}
+
+/// DNS belongs to the whole PC, so its backup sits above the per-user folder.
+fn machine_folder(data: &std::path::Path) -> PathBuf {
+    if etw::is_elevated() { data.parent().unwrap_or(data).to_path_buf() } else { data.to_path_buf() }
+}
+
 /// Ctrl+C, closing the console, signing out and shutting down all count.
 async fn stopped() -> Result<(), String> {
     use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
@@ -47,37 +80,26 @@ async fn stopped() -> Result<(), String> {
     Ok(())
 }
 
-/// Commands that only put DNS back: by hand, or from the helper that watches the engine.
-fn repair() -> Option<Result<(), String>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let folder = || secure::data_folder(etw::is_elevated(), None);
-    match args.first().map(String::as_str) {
-        Some("--restore-dns") => Some(folder().and_then(|f| redirect::restore(&machine_folder(&f), &Windows::default()))),
-        Some("--watch") => Some(args.get(1).and_then(|p| p.parse().ok()).ok_or_else(|| "Which process?".to_string())
-            .and_then(|pid| redirect::watch(pid, &machine_folder(&folder()?)))),
-        _ => None,
-    }
-}
-
-/// DNS belongs to the whole PC, so its backup sits above the per-user folder.
-fn machine_folder(data: &std::path::Path) -> PathBuf {
-    if etw::is_elevated() { data.parent().unwrap_or(data).to_path_buf() } else { data.to_path_buf() }
-}
-
-#[tokio::main]
-async fn main() {
-    let outcome = match repair() { Some(done) => done, None => run().await };
+fn main() {
+    let outcome = match command() {
+        Some(done) => done,
+        None => tokio::runtime::Runtime::new().map_err(|e| e.to_string()).and_then(|r| r.block_on(run(None, stopped()))),
+    };
     if let Err(problem) = outcome {
         eprintln!("{problem}");
         std::process::exit(1);
     }
 }
 
-async fn run() -> Result<(), String> {
+/// `service_user` is set when Windows runs us; otherwise we serve whoever started us.
+async fn run(service_user: Option<String>, stop: impl std::future::Future<Output = Result<(), String>>) -> Result<(), String> {
+    let user = match &service_user { Some(user) => user.clone(), None => secure::current_user_sid()? };
     // taking the pipe first also proves no other engine is running
-    let server = pipe::bind(pipe::PIPE)?;
+    let server = pipe::bind_for(pipe::PIPE, &user)?;
     // per user, and writable by administrators only when the engine is elevated
-    let folder = secure::data_folder(etw::is_elevated(), chosen_folder())?;
+    let chosen = if service_user.is_some() { None } else { chosen_folder() };
+    let folder = secure::data_folder_for(etw::is_elevated(), chosen, &user)?;
+    if service_user.is_some() { service::log_to(&folder.join("engine.log")); }
     // a previous run may have ended before it could put DNS back
     if etw::is_elevated() {
         if let Err(problem) = redirect::restore(&machine_folder(&folder), &Windows::default()) { eprintln!("{problem}"); }
@@ -103,11 +125,11 @@ async fn run() -> Result<(), String> {
     let web = web::start(engine.clone(), WEB_PORT).or_else(|_| web::start(engine.clone(), 0))?;
     let linker = web.clone();
     engine.set_web_link(Box::new(move || linker.link()));
-    match web.link() {
+    if service_user.is_none() { match web.link() {
         Ok(link) => println!("Open in your browser (the link works once):\n  {link}"),
         Err(off) => println!("{off}"),
-    }
-    println!("Dhurta Guard engine is running. Press Ctrl+C to stop.");
+    } }
+    println!("Dhurta Guard engine is running.");
 
     // on its own thread: changing Windows' settings takes seconds
     if let Some(dns) = dns {
@@ -136,8 +158,8 @@ async fn run() -> Result<(), String> {
         }
     });
 
-    tokio::spawn(pipe::serve(engine.clone(), pipe::PIPE.to_string(), server));
-    stopped().await?;
+    tokio::spawn(pipe::serve_for(engine.clone(), pipe::PIPE.to_string(), user, server));
+    stop.await?;
     engine.release();
     Ok(())
 }

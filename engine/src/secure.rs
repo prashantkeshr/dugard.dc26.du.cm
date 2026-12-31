@@ -110,8 +110,14 @@ fn program_data() -> Result<PathBuf> {
 const ADMINISTRATORS: &str = "S-1-5-32-544";
 const SYSTEM: &str = "S-1-5-18";
 
+/// The folder for things that belong to the whole PC.
+pub fn machine_folder() -> Result<PathBuf> { Ok(program_data()?.join("Dhurta Guard")) }
+
 /// Where the history lives. An elevated engine uses a folder only administrators can write.
-pub fn data_folder(elevated: bool, chosen: Option<String>) -> Result<PathBuf> {
+pub fn data_folder(elevated: bool, chosen: Option<String>) -> Result<PathBuf> { data_folder_for(elevated, chosen, &current_user_sid()?) }
+
+/// The same, for the account a service serves.
+pub fn data_folder_for(elevated: bool, chosen: Option<String>, user: &str) -> Result<PathBuf> {
     if !elevated {
         let folder = chosen.map(PathBuf::from).unwrap_or_else(|| {
             PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into())).join("Dhurta Guard")
@@ -120,7 +126,6 @@ pub fn data_folder(elevated: bool, chosen: Option<String>) -> Result<PathBuf> {
         return Ok(folder);
     }
     if chosen.is_some() { return Err("--data is not allowed when running as administrator".into()); }
-    let user = current_user_sid()?;
     // asked of Windows, not of the environment, which the user can set
     let base = program_data()?.join("Dhurta Guard");
     let trusted = [ADMINISTRATORS, SYSTEM];
