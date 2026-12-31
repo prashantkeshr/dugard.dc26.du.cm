@@ -133,7 +133,9 @@ impl Web {
             let params = if body.is_empty() { serde_json::json!({}) } else {
                 match serde_json::from_slice(&body) { Ok(p) => p, Err(_) => return refuse(400, "Bad request") }
             };
-            return match self.engine.dispatch(method, &params, now_ms()) {
+            let (engine, method) = (self.engine.clone(), method.clone());
+            let done = tokio::task::spawn_blocking(move || engine.dispatch(&method, &params, now_ms())).await;
+            return match done.unwrap_or_else(|_| Err("The engine could not finish that".into())) {
                 Ok(v) => reply(200, "application/json", serde_json::json!({ "ok": v }).to_string()),
                 Err(e) => refuse(400, &e),
             };

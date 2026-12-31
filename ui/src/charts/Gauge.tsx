@@ -1,8 +1,8 @@
 import { formatSpeed } from '../lib/format'
 import { Shield } from '../shell/Icons'
 
-export type GuardState = 'on' | 'paused' | 'watching'
-const STATE = { on: ['Protection on', 'On', 'text-good'], paused: ['Protection paused', 'Paused', 'text-warn'], watching: ['Monitoring only', 'Watching', 'text-accent'] } as const
+export type GuardState = 'on' | 'idle' | 'paused' | 'watching'
+const STATE = { on: ['Protection on', 'On', 'text-good'], idle: ['Nothing chosen to block', 'Ready', 'text-accent'], paused: ['Protection paused', 'Paused', 'text-warn'], watching: ['Monitoring only', 'Watching', 'text-accent'] } as const
 const SWEEP = 270
 
 /** Two dials sharing one scale: download outside, upload inside, the guard's state in the middle. */

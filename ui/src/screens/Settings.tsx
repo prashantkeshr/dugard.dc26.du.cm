@@ -64,6 +64,7 @@ export default function Settings() {
               <li>A VPN can override the DNS setting. Guard shows when this happens.</li>
               <li>One address lookup can be shared between programs, so which program asked is a best guess.</li>
               <li>Blocking works only while the engine is running.</li>
+              <li>While a list is on, lookups are passed on unencrypted, even if Windows had encrypted them.</li>
               <li>The built-in lists are short, so many ads and trackers still get through.</li>
               <li>Single Windows services cannot be blocked yet. A program may lose its block after it updates.</li>
               <li>Any program running under your account can change these settings, just as this window can.</li>

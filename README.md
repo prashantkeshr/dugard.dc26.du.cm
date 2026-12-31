@@ -1,6 +1,6 @@
 # Dhurta Guard
 
-See which programs use your network. **It only measures for now: nothing is blocked yet.**
+See which programs use your network. Run as administrator, it can block programs and tracker or telemetry domains, while it is running.
 
 Build once (needs Node, Rust and the Microsoft C++ build tools):
 
@@ -20,5 +20,13 @@ Open the window:
 desktop\src-tauri\target\release\dhurta-guard.exe
 ```
 
-History is kept in `C:\ProgramData\Dhurta Guard`. Screens alone, on sample data: `npm --prefix ui run dev`.
+History is kept in `C:\ProgramData\Dhurta Guard`. Domain blocking changes Windows' DNS servers while a list is on, and puts them back when it goes off or the engine ends. If DNS is ever left broken, run this as administrator:
+
+```powershell
+engine\target\release\guard-engine.exe --restore-dns
+```
+
+Or set it back by hand: `Get-NetAdapter | Set-DnsClientServerAddress -ResetServerAddresses`.
+
+Screens alone, on sample data: `npm --prefix ui run dev`.
 Tests: `npm --prefix ui test` and `cargo test --manifest-path engine/Cargo.toml`. Design and plans: `docs/superpowers/`.

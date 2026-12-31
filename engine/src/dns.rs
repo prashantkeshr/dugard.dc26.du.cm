@@ -93,7 +93,8 @@ impl Shared {
             return;
         }
         let shared = self.clone();
-        std::thread::spawn(move || { work(&shared); shared.waiting.fetch_sub(1, Ordering::SeqCst); });
+        let started = std::thread::Builder::new().spawn(move || { work(&shared); shared.waiting.fetch_sub(1, Ordering::SeqCst); });
+        if started.is_err() { self.waiting.fetch_sub(1, Ordering::SeqCst); }
     }
 }
 

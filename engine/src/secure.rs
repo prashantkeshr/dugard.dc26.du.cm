@@ -12,6 +12,8 @@ use windows_sys::Win32::Security::{
     PROTECTED_DACL_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 const REPARSE_POINT: u32 = 0x400;
@@ -92,6 +94,19 @@ pub fn folder(path: &Path, sddl: &str, owners: &[&str]) -> Result<()> {
 }
 
 
+fn program_data() -> Result<PathBuf> {
+    unsafe {
+        let mut path: *mut u16 = std::ptr::null_mut();
+        let status = SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut path);
+        let found = (status == 0 && !path.is_null()).then(|| {
+            let length = (0..).take_while(|&i| *path.add(i) != 0).count();
+            PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(path, length)))
+        });
+        CoTaskMemFree(path.cast());
+        found.ok_or_else(|| "Windows did not say where to keep data".into())
+    }
+}
+
 const ADMINISTRATORS: &str = "S-1-5-32-544";
 const SYSTEM: &str = "S-1-5-18";
 
@@ -106,7 +121,8 @@ pub fn data_folder(elevated: bool, chosen: Option<String>) -> Result<PathBuf> {
     }
     if chosen.is_some() { return Err("--data is not allowed when running as administrator".into()); }
     let user = current_user_sid()?;
-    let base = PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("Dhurta Guard");
+    // asked of Windows, not of the environment, which the user can set
+    let base = program_data()?.join("Dhurta Guard");
     let trusted = [ADMINISTRATORS, SYSTEM];
     // anyone may look into the outer folder; only this user may read their own history
     folder(&base, "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FRFX;;;BU)", &trusted)?;

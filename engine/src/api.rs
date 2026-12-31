@@ -3,11 +3,12 @@ use crate::lists;
 use crate::model::{AppBytes, AppInfo, BlockEvent, Blocklist, Bytes, Connection, LiveSample};
 use crate::shield::Shield;
 use crate::monitor::{End, Monitor, Seen};
+use crate::redirect::Health;
 use crate::store::{Result, Store};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 pub const CANNOT_BLOCK: &str = "Run Dhurta Guard's engine as administrator to block";
 /// Repeats of the same block within this time are one event.
@@ -28,6 +29,10 @@ pub struct Engine {
     problem: Mutex<Option<String>>,
     link: Mutex<Option<Box<dyn Fn() -> Result<String> + Send + Sync>>>,
     shield: Mutex<Option<Box<dyn Shield>>>,
+    /// Set with the shield; `status` reads this, never the shield, which can be busy for seconds.
+    health: Mutex<Option<Arc<Health>>>,
+    /// Blocked programs Windows could not block, by name.
+    unblocked: Mutex<Vec<String>>,
     /// Domains refused right now; the lookup filter reads this without touching the shield.
     refused: RwLock<HashSet<&'static str>>,
     recent_events: Mutex<HashMap<String, i64>>,
@@ -43,7 +48,7 @@ impl Engine {
         Engine {
             store: Mutex::new(store), monitor: Mutex::new(monitor), programs: Mutex::default(), resolve,
             live: Mutex::default(), last_tick: Mutex::default(), problem: Mutex::default(), link: Mutex::default(),
-            shield: Mutex::default(), refused: RwLock::default(), recent_events: Mutex::default(),
+            shield: Mutex::default(), health: Mutex::default(), unblocked: Mutex::default(), refused: RwLock::default(), recent_events: Mutex::default(),
         }
     }
 
@@ -96,7 +101,9 @@ impl Engine {
     /// Gives the engine the means to block, and puts the saved choices into effect.
     pub fn set_shield(&self, shield: Box<dyn Shield>) {
         let mut slot = self.shield.lock().unwrap();
-        if let Err(e) = self.apply(shield.as_ref()) { eprintln!("{e}"); }
+        *self.health.lock().unwrap() = Some(shield.health());
+        if let Err(e) = self.apply_apps(shield.as_ref()) { eprintln!("{e}"); }
+        if let Err(e) = self.apply_domains(shield.as_ref()) { eprintln!("{e}"); }
         *slot = Some(shield);
     }
 
@@ -104,36 +111,63 @@ impl Engine {
     pub fn release(&self) {
         self.refused.write().unwrap().clear();
         if let Some(shield) = &*self.shield.lock().unwrap() {
-            if let Err(e) = shield.block_apps(&[]).and(shield.filter_domains(false)) { eprintln!("{e}"); }
+            if let Err(e) = shield.block_apps(&[]) { eprintln!("{e}"); }
+            if let Err(e) = shield.filter_domains(false) { eprintln!("{e}"); }
         }
     }
 
-    fn apply(&self, shield: &dyn Shield) -> Result<()> {
-        let (paused, apps, enabled) = {
+    /// Tries again for programs that could not be blocked, such as one being updated.
+    pub fn retry_blocks(&self) {
+        if self.unblocked.lock().unwrap().is_empty() { return; }
+        if let Some(shield) = &*self.shield.lock().unwrap() {
+            if let Err(e) = self.apply_apps(shield.as_ref()) { eprintln!("{e}"); }
+        }
+    }
+
+    fn apply_apps(&self, shield: &dyn Shield) -> Result<()> {
+        let apps = {
             let store = self.store.lock().unwrap();
-            (store.paused()?, store.blocked()?, store.lists()?)
+            if store.paused()? { Vec::new() } else { store.blocked()? }
         };
-        let domains = if paused { HashSet::new() } else { lists::domains(&enabled) };
+        *self.unblocked.lock().unwrap() = shield.block_apps(&apps)?;
+        Ok(())
+    }
+
+    fn apply_domains(&self, shield: &dyn Shield) -> Result<()> {
+        let domains = {
+            let store = self.store.lock().unwrap();
+            if store.paused()? { HashSet::new() } else { lists::domains(&store.lists()?) }
+        };
         let filtering = !domains.is_empty();
-        shield.block_apps(if paused { &[] } else { &apps })?;
-        // names are refused only once lookups really come to us
-        if !filtering { self.refused.write().unwrap().clear(); }
+        // only lookups sent to the filter are affected, so the names can be set first; a
+        // later try by the redirect then refuses them without asking again
+        if filtering { *self.refused.write().unwrap() = domains; }
         shield.filter_domains(filtering)?;
-        *self.refused.write().unwrap() = domains;
+        if !filtering { self.refused.write().unwrap().clear(); }
         Ok(())
     }
 
     /// Saves a choice and enforces it; a choice that cannot be enforced is undone.
-    fn choose(&self, save: impl Fn(&Store, bool) -> Result<()>) -> Result<Value> {
+    fn choose(&self, apply: fn(&Engine, &dyn Shield) -> Result<()>, save: impl Fn(&Store, bool) -> Result<()>) -> Result<Value> {
         let shield = self.shield.lock().unwrap();
         let shield = shield.as_deref().ok_or(CANNOT_BLOCK)?;
         save(&self.store.lock().unwrap(), false)?;
-        if let Err(problem) = self.apply(shield) {
+        if let Err(problem) = apply(self, shield) {
             save(&self.store.lock().unwrap(), true)?;
-            let _ = self.apply(shield);
+            let _ = apply(self, shield);
             return Err(problem);
         }
         Ok(Value::Null)
+    }
+
+    fn protect(&self, on: bool) -> Result<Value> {
+        let shield = self.shield.lock().unwrap();
+        let shield = shield.as_deref().ok_or(CANNOT_BLOCK)?;
+        self.store.lock().unwrap().set_paused(!on)?;
+        // each on its own, and never undone: pausing must lift all it can
+        let apps = self.apply_apps(shield);
+        let domains = self.apply_domains(shield);
+        apps.and(domains).map(|_| Value::Null)
     }
 
     pub fn blocks_domain(&self, name: &str) -> bool { lists::covers(&self.refused.read().unwrap(), name) }
@@ -163,6 +197,7 @@ impl Engine {
         let host = self.monitor.lock().unwrap().name_of(address).unwrap_or_else(|| address.to_string());
         if !self.fresh(&format!("{app_id} {host}"), at) { return; }
         self.record(BlockEvent { at, app_id: Some(app_id.to_string()), host, reason: "app", list_id: None });
+        self.monitor.lock().unwrap().connection(Seen { pid: 0, app_id: app_id.to_string(), remote: (address, 0), protocol: "tcp", at, blocked: true });
     }
 
     fn apps(&self) -> Result<Vec<AppInfo>> {
@@ -182,7 +217,7 @@ impl Engine {
         let app = self.apps()?.into_iter().find(|a| a.id == id).ok_or("Guard does not know that program")?;
         if blocked && app.protected { return Err(app.protected_reason.clone().unwrap_or_else(|| "Windows needs this to connect".into())); }
         if blocked && app.path.is_empty() { return Err("Guard does not know where that program is".into()); }
-        self.choose(|store, undo| store.set_blocked(&app, blocked != undo))
+        self.choose(Engine::apply_apps, |store, undo| store.set_blocked(&app, blocked != undo))
     }
 
     fn enable_list(&self, id: &str, enabled: bool) -> Result<Value> {
@@ -190,16 +225,22 @@ impl Engine {
         let before = self.store.lock().unwrap().lists()?;
         let mut after: Vec<String> = before.iter().filter(|l| *l != id).cloned().collect();
         if enabled { after.push(id.to_string()); }
-        self.choose(|store, undo| store.set_lists(if undo { &before } else { &after }))
+        self.choose(Engine::apply_domains, |store, undo| store.set_lists(if undo { &before } else { &after }))
     }
 
     fn status(&self) -> Result<Value> {
-        let problem = self.problem.lock().unwrap().clone();
-        let shield = self.shield.lock().unwrap();
-        let paused = self.store.lock().unwrap().paused()?;
-        let protection = match &*shield { None => "off", Some(_) if paused => "paused", Some(_) => "on" };
-        let vpn = shield.as_ref().is_some_and(|s| s.vpn_overrides());
-        Ok(json!({ "source": "engine", "protection": protection, "vpnOverridesDns": vpn, "canBlock": shield.is_some(), "problem": problem }))
+        let health = self.health.lock().unwrap().clone();
+        let (paused, choices) = {
+            let store = self.store.lock().unwrap();
+            (store.paused()?, store.blocked()?.len() + store.lists()?.len())
+        };
+        let missed = self.unblocked.lock().unwrap().join(", ");
+        let problem = self.problem()
+            .or_else(|| health.as_ref().and_then(|h| h.problem()))
+            .or_else(|| (!missed.is_empty()).then(|| format!("Not blocked, because the program file could not be read: {missed}")));
+        let protection = match &health { None => "off", Some(_) if paused => "paused", Some(_) => "on" };
+        let vpn = health.as_ref().is_some_and(|h| h.vpn());
+        Ok(json!({ "source": "engine", "protection": protection, "vpnOverridesDns": vpn, "canBlock": health.is_some(), "choices": choices, "problem": problem }))
     }
 
     pub fn on_send(&self, pid: u32, protocol: &'static str, size: u32, source: End, destination: End, at: i64) {
@@ -215,14 +256,14 @@ impl Engine {
         let app_id = self.app_of(pid, at);
         let mut monitor = self.monitor.lock().unwrap();
         monitor.count(&app_id, bytes);
-        monitor.connection(Seen { pid, app_id, remote, protocol, at });
+        monitor.connection(Seen { pid, app_id, remote, protocol, at, blocked: false });
     }
 
     /// An open TCP connection found in the Windows table.
     pub fn on_connection(&self, pid: u32, remote: End, at: i64) {
         if remote.0.is_loopback() || remote.0.is_unspecified() || self.monitor.lock().unwrap().locals.contains(&remote.0) { return; }
         let app_id = self.app_of(pid, at);
-        self.monitor.lock().unwrap().connection(Seen { pid, app_id, remote, protocol: "tcp", at });
+        self.monitor.lock().unwrap().connection(Seen { pid, app_id, remote, protocol: "tcp", at, blocked: false });
     }
 
     pub fn on_dns(&self, name: &str, results: &str) { self.monitor.lock().unwrap().dns(name, results); }
@@ -263,16 +304,10 @@ impl Engine {
             "usage" => to_json(&self.store.lock().unwrap().usage(text("range").ok_or("Which range?")?, text("appId"), now)?),
             "connections" => {
                 let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(80).min(500) as usize;
-                let blocked: HashSet<String> = {
-                    let shielded = self.shield.lock().unwrap().is_some();
-                    let store = self.store.lock().unwrap();
-                    let enforced = shielded && !store.paused()?;
-                    if enforced { store.blocked()?.into_iter().map(|a| a.id).collect() } else { HashSet::new() }
-                };
                 let monitor = self.monitor.lock().unwrap();
                 let rows: Vec<Connection> = monitor.recent(limit).into_iter().map(|c| Connection {
-                    id: format!("{}-{}-{}-{}", c.pid, c.remote.0, c.remote.1, c.protocol),
-                    blocked: blocked.contains(&c.app_id),
+                    id: format!("{}-{}-{}-{}-{}", c.pid, c.remote.0, c.remote.1, c.protocol, c.blocked),
+                    blocked: c.blocked,
                     app_id: c.app_id,
                     host: monitor.name_of(c.remote.0),
                     address: c.remote.0.to_canonical().to_string(),
@@ -309,14 +344,10 @@ impl Engine {
                 Some(make) => Ok(json!(make()?)),
                 None => Err("Web access is not running".into()),
             },
-            "setAppBlocked" | "setListEnabled" | "setProtection" if self.shield.lock().unwrap().is_none() => Err(CANNOT_BLOCK.into()),
+            "setAppBlocked" | "setListEnabled" | "setProtection" if self.health.lock().unwrap().is_none() => Err(CANNOT_BLOCK.into()),
             "setAppBlocked" => self.block_app(text("id").ok_or("Which program?")?, flag("blocked")?),
             "setListEnabled" => self.enable_list(text("id").ok_or("Which list?")?, flag("enabled")?),
-            "setProtection" => {
-                let on = flag("on")?;
-                let was = self.store.lock().unwrap().paused()?;
-                self.choose(|store, undo| store.set_paused(if undo { was } else { !on }))
-            }
+            "setProtection" => self.protect(flag("on")?),
             _ => Err(format!("Unknown request {method}")),
         }
     }

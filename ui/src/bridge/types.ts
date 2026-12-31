@@ -10,7 +10,7 @@ export interface BlockEvent { at: number; appId: AppId | null; host: string; rea
 export interface Blocklist { id: string; name: string; kind: 'trackers' | 'telemetry'; enabled: boolean; domains: number }
 /** region is ISO 3166-1 alpha-2 */
 export interface Settings { startWithWindows: boolean; webAccess: boolean; historyDays: number; region: string }
-export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'paused' | 'off'; vpnOverridesDns: boolean; canBlock?: boolean; problem?: string | null }
+export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'paused' | 'off'; vpnOverridesDns: boolean; canBlock?: boolean; choices?: number; problem?: string | null }
 export interface GuardBridge {
   /** false while the engine can only measure */
   readonly canBlock: boolean

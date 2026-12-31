@@ -31,6 +31,7 @@ export default function Overview() {
   if (!q.data) return <p className="text-dim">Loading…</p>
   const [status, usage, apps, connections, settings] = q.data
   const on = status.protection === 'on'
+  const idle = on && status.choices === 0
   const protect = async (next: boolean) => {
     setPausing(true)
     setProblem(null)
@@ -49,10 +50,10 @@ export default function Overview() {
     flow: (
       <section className="panel space-y-4">
         <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
-          <Gauge down={last ? last.total.down : null} up={last ? last.total.up : null} max={peak} state={!bridge.canBlock ? 'watching' : on ? 'on' : 'paused'} />
+          <Gauge down={last ? last.total.down : null} up={last ? last.total.up : null} max={peak} state={!bridge.canBlock ? 'watching' : idle ? 'idle' : on ? 'on' : 'paused'} />
           <div className="min-w-64 flex-1 space-y-4">
             <div>
-              <p className={`text-sm font-semibold ${on && bridge.canBlock ? 'text-good' : 'text-warn'}`}>{!bridge.canBlock ? 'Monitoring only. Nothing is blocked yet' : on ? 'Protection is on' : 'Protection is paused'}</p>
+              <p className={`text-sm font-semibold ${idle ? 'text-accent' : on && bridge.canBlock ? 'text-good' : 'text-warn'}`}>{!bridge.canBlock ? 'Monitoring only. Nothing is blocked yet' : idle ? 'Ready to block. Nothing is chosen yet' : on ? 'Protection is on' : 'Protection is paused'}</p>
               <p data-testid="today-total" className="font-display text-5xl font-semibold tracking-tight">{formatBytes(usage.total.down + usage.total.up)}</p>
               <p className="text-sm text-dim">used today</p>
               <Coverage usage={usage} />

@@ -9,7 +9,7 @@ const MAX_NAMES: usize = 20_000;
 pub type End = (IpAddr, u16);
 
 #[derive(Clone, Debug)]
-pub struct Seen { pub pid: u32, pub app_id: String, pub remote: End, pub protocol: &'static str, pub at: i64 }
+pub struct Seen { pub pid: u32, pub app_id: String, pub remote: End, pub protocol: &'static str, pub at: i64, pub blocked: bool }
 
 #[derive(Default)]
 pub struct Monitor {
@@ -34,7 +34,7 @@ impl Monitor {
     }
 
     pub fn connection(&mut self, seen: Seen) {
-        if let Some(i) = self.connections.iter().position(|c| c.pid == seen.pid && c.remote == seen.remote && c.protocol == seen.protocol) {
+        if let Some(i) = self.connections.iter().position(|c| c.pid == seen.pid && c.remote == seen.remote && c.protocol == seen.protocol && c.blocked == seen.blocked) {
             self.connections.remove(i);
         }
         self.connections.push_front(seen);

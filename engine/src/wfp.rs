@@ -40,6 +40,8 @@ unsafe extern "system" fn on_event(context: *mut c_void, event: *const FWPM_NET_
     if drop.is_null() { return; }
     let Some(app) = watch.filters.lock().unwrap().get(&(*drop).filterId).cloned() else { return };
     let header = &(*event).header;
+    // the address fields mean something only when these are set
+    if header.flags & FWPM_NET_EVENT_FLAG_IP_VERSION_SET == 0 || header.flags & FWPM_NET_EVENT_FLAG_REMOTE_ADDR_SET == 0 { return; }
     let remote = match header.ipVersion {
         FWP_IP_VERSION_V4 => IpAddr::from(header.Anonymous2.remoteAddrV4.to_be_bytes()),
         _ => IpAddr::from(header.Anonymous2.remoteAddrV6.byteArray16),
@@ -73,19 +75,19 @@ impl Wfp {
     }
 
     /// Replaces every filter in one step, so nothing is half applied.
-    pub fn block(&self, apps: &[AppInfo]) -> Result<()> {
+    pub fn block(&self, apps: &[AppInfo]) -> Result<Vec<String>> {
         unsafe {
             check(FwpmTransactionBegin0(self.engine, 0), "change the firewall")?;
-            let mut added = HashMap::new();
-            let result = self.replace(apps, &mut added).and_then(|_| check(FwpmTransactionCommit0(self.engine), "change the firewall"));
+            let (mut added, mut missed) = (HashMap::new(), Vec::new());
+            let result = self.replace(apps, &mut added, &mut missed).and_then(|_| check(FwpmTransactionCommit0(self.engine), "change the firewall"));
             match result {
-                Ok(()) => { *self.watch.filters.lock().unwrap() = added; Ok(()) }
+                Ok(()) => { *self.watch.filters.lock().unwrap() = added; Ok(missed) }
                 Err(e) => { FwpmTransactionAbort0(self.engine); Err(e) }
             }
         }
     }
 
-    unsafe fn replace(&self, apps: &[AppInfo], added: &mut HashMap<u64, String>) -> Result<()> {
+    unsafe fn replace(&self, apps: &[AppInfo], added: &mut HashMap<u64, String>, missed: &mut Vec<String>) -> Result<()> {
         let old: Vec<u64> = self.watch.filters.lock().unwrap().keys().copied().collect();
         for id in old { check(FwpmFilterDeleteById0(self.engine, id), "remove a block")?; }
         let mut name = wide("Dhurta Guard block");
@@ -93,7 +95,7 @@ impl Wfp {
             let path = wide(&app.path);
             let mut blob: *mut FWP_BYTE_BLOB = std::ptr::null_mut();
             // an uninstalled or updated program has no file, and so nothing to block
-            if FwpmGetAppIdFromFileName0(path.as_ptr(), &mut blob) != 0 { continue; }
+            if FwpmGetAppIdFromFileName0(path.as_ptr(), &mut blob) != 0 { missed.push(app.name.clone()); continue; }
             let mut conditions: [FWPM_FILTER_CONDITION0; 2] = std::mem::zeroed();
             conditions[0].fieldKey = FWPM_CONDITION_ALE_APP_ID;
             conditions[0].matchType = FWP_MATCH_EQUAL;

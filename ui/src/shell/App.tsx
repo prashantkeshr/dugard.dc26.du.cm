@@ -35,6 +35,7 @@ function Shell() {
   useEffect(() => { document.documentElement.scrollTop = 0 }, [screen])
   // the one answer a glance should give: am I protected?
   const guard = !status.data ? null
+    : status.data.protection === 'on' && status.data.choices === 0 ? ['Ready', 'Choose programs or lists', 'text-accent']
     : status.data.protection === 'on' ? ['Protected', 'Blocking your choices', 'text-good']
     : status.data.protection === 'paused' ? ['Paused', 'Nothing is blocked', 'text-warn']
     : ['Monitoring', 'Measuring, not blocking', 'text-accent']

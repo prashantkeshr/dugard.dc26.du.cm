@@ -61,8 +61,12 @@ async fn talk(engine: Arc<Engine>, client: NamedPipeServer) {
         }
         let answer = match serde_json::from_str::<serde_json::Value>(&line) {
             Ok(request) => {
-                let method = request["method"].as_str().unwrap_or("");
-                match engine.dispatch(method, &request["params"], crate::web::now_ms()) {
+                // some requests change Windows' settings and take seconds
+                let engine = engine.clone();
+                let done = tokio::task::spawn_blocking(move || {
+                    engine.dispatch(request["method"].as_str().unwrap_or(""), &request["params"], crate::web::now_ms())
+                }).await;
+                match done.unwrap_or_else(|_| Err("The engine could not finish that".into())) {
                     Ok(v) => serde_json::json!({ "ok": v }),
                     Err(e) => serde_json::json!({ "error": e }),
                 }
