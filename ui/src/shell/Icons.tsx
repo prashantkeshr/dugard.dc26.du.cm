@@ -5,6 +5,7 @@ const PATHS: Record<string, string> = {
   connections: 'M6 6h.01M18 8h.01M9 18h.01M6 6l12 2M6 6l3 12M18 8 9 18',
   blocked: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM6 6l12 12',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
+  help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01',
 }
 
 export function Icon({ name }: { name: string }) {

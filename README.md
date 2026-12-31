@@ -2,19 +2,19 @@
 
 See which programs use your network. Run as administrator, it can block programs and tracker or telemetry domains, while it is running.
 
-Build once (needs Node, Rust and the Microsoft C++ build tools):
+Build the installer (needs Node, Rust and the Microsoft C++ build tools):
 
 ```powershell
-npm --prefix ui install; npm --prefix ui run build; cargo build --release --manifest-path engine/Cargo.toml; npm --prefix desktop install; npm --prefix desktop run tauri build -- --no-bundle
+npm --prefix ui install; npm --prefix desktop install; npm --prefix desktop run tauri build
 ```
 
-Start the engine (Windows asks for administrator rights; its console shows a one-time browser link):
+It is written to `desktop\src-tauri\target\release\bundle\nsis\`. Running it installs Dhurta Guard into Program Files and starts its engine as a Windows service; uninstalling it from Windows Settings removes the service, puts DNS back and keeps the history. The installer is not signed, so Windows may warn before running it. If the PC lacks Microsoft's WebView2, the installer downloads it.
+
+To run without installing, start the engine as administrator (its console shows a one-time browser link), then the window:
 
 ```powershell
 Start-Process engine\target\release\guard-engine.exe -Verb RunAs
 ```
-
-Open the window:
 
 ```powershell
 desktop\src-tauri\target\release\dhurta-guard.exe

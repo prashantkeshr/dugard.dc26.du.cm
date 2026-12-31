@@ -2,7 +2,7 @@ import { Icon } from './Icons'
 
 export const SCREENS = [
   ['overview', 'Overview'], ['usage', 'Data usage'], ['apps', 'Apps'],
-  ['connections', 'Connections'], ['blocked', 'Blocked'], ['settings', 'Settings'],
+  ['connections', 'Connections'], ['blocked', 'Blocked'], ['settings', 'Settings'], ['help', 'Help'],
 ] as const
 export type ScreenId = (typeof SCREENS)[number][0]
 

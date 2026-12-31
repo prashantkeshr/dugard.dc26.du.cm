@@ -59,30 +59,6 @@ export default function Settings() {
       <section className="panel space-y-2 text-sm">
         <h3 className="font-semibold">What Guard keeps on this PC</h3>
         <p className="text-dim">How much each program downloaded and uploaded{bridge.canBlock ? ', where it connected, and what was blocked' : ''}. Nothing is sent anywhere.</p>
-        <h3 className="pt-2 font-semibold">Known limits</h3>
-        <ul className="list-disc space-y-1 pl-5 text-dim">
-          {bridge.canBlock ? (
-            <>
-              <li>Apps using their own encrypted DNS, including some browsers, can get past website blocking. Blocking the whole app still works.</li>
-              <li>A VPN can override the DNS setting. Guard shows when this happens.</li>
-              <li>One address lookup can be shared between programs, so which program asked is a best guess.</li>
-              <li>Blocking works only while the engine is running.</li>
-              <li>While a list is on, lookups are passed on unencrypted, even if Windows had encrypted them.</li>
-              <li>The built-in lists are short, so many ads and trackers still get through.</li>
-              <li>Single Windows services cannot be blocked yet. A program may lose its block after it updates.</li>
-              <li>Any program running under your account can change these settings, just as this window can.</li>
-            </>
-          ) : (
-            <>
-              <li>Nothing is measured while the engine is not running.</li>
-              <li>With a VPN on, the same data may be counted twice: once for the program and once for the VPN.</li>
-              <li>Traffic with other devices on your own network is counted too.</li>
-              <li>Website names are a best guess, and some connections show only an address.</li>
-              <li>A program that runs very briefly may show as an unknown program.</li>
-              <li>Windows accounts without administrator rights of their own are not supported yet.</li>
-            </>
-          )}
-        </ul>
       </section>
     </>
   )
