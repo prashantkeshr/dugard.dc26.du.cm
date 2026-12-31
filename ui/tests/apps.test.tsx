@@ -1,4 +1,4 @@
-import { render, screen, within, act } from '@testing-library/react'
+import { render, screen, within, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BridgeProvider } from '../src/bridge/context'
 import { createSampleBridge } from '../src/bridge/sample'
@@ -13,7 +13,7 @@ test('rows show name, speed, total and a switch', async () => {
   show()
   const chrome = await row('Google Chrome')
   expect(within(chrome).getByRole('switch', { name: 'Block Google Chrome' })).not.toBeChecked()
-  expect(chrome).toHaveTextContent(/\/s/)
+  await waitFor(() => expect(chrome).toHaveTextContent(/\/s/), { timeout: 2500 })
   expect(chrome).toHaveTextContent(/today/)
 })
 test('search narrows the list', async () => {

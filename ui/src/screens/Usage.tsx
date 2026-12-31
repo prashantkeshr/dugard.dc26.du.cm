@@ -6,16 +6,17 @@ import UsageChart, { bucketLabel } from '../charts/UsageChart'
 import UsageTable from '../charts/UsageTable'
 import ErrorNotice from '../shell/ErrorNotice'
 import { formatBytes } from '../lib/format'
+import { appHref } from '../lib/links'
 
 export default function Usage() {
   const bridge = useBridge()
   const [range, setRange] = useState<Range>('7d')
   const [table, setTable] = useState(false)
-  const q = useQuery(() => Promise.all([bridge.usage(range), bridge.apps()]), [bridge, range])
+  const q = useQuery(() => Promise.all([bridge.usage(range), bridge.apps()]), [bridge, range], 5000)
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   const [usage, apps] = q.data ?? [null, []]
   const rows = [...(usage?.byApp ?? [])].sort((a, b) => b.down + b.up - a.down - a.up).map(r => ({
-    ...r, label: apps.find(a => a.id === r.appId)?.name ?? r.appId, href: `#apps/${r.appId}`,
+    ...r, key: r.appId, label: apps.find(a => a.id === r.appId)?.name ?? r.appId, href: appHref(r.appId),
   }))
   const empty = usage !== null && usage.total.down + usage.total.up === 0
   return (
@@ -38,7 +39,7 @@ export default function Usage() {
             </div>
             {table ? (
               <div className="max-h-80 overflow-y-auto">
-                <UsageTable caption="Usage over time" heading={range === 'today' ? 'Hour' : 'Day'} rows={usage.buckets.map(b => ({ label: bucketLabel(b.start, range), down: b.down, up: b.up }))} />
+                <UsageTable caption="Usage over time" heading={range === 'today' ? 'Hour' : 'Day'} rows={usage.buckets.map(b => ({ key: String(b.start), label: bucketLabel(b.start, range), down: b.down, up: b.up }))} />
               </div>
             ) : <UsageChart buckets={usage.buckets} range={range} />}
           </section>

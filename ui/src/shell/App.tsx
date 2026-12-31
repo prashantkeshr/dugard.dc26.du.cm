@@ -5,6 +5,7 @@ import { BridgeProvider, useLive, useQuery, useBridge } from '../bridge/context'
 import { formatSpeed } from '../lib/format'
 import Nav, { SCREENS, type ScreenId } from './Nav'
 import ErrorNotice from './ErrorNotice'
+import ScreenBoundary from './ScreenBoundary'
 import { useTheme } from './theme'
 import { applyAccent, parseLayout } from '../custom/layout'
 import { readStored } from '../lib/storage'
@@ -22,7 +23,7 @@ function Shell() {
   const [screen, setScreen] = useState<ScreenId>(fromHash)
   const [theme, flip] = useTheme()
   useEffect(() => applyAccent(readStored('guard.layout', parseLayout, parseLayout(null)).accent), [])
-  const status = useQuery(() => bridge.status(), [bridge, screen])
+  const status = useQuery(() => bridge.status(), [bridge], 5000)
   const last = useLive().at(-1)
   useEffect(() => {
     const sync = () => setScreen(fromHash())
@@ -52,7 +53,7 @@ function Shell() {
             </p>
           )}
         </header>
-        {status.error ? <ErrorNotice message={status.error} onRetry={status.reload} /> : <Screen />}
+        {status.error ? <ErrorNotice message={status.error} onRetry={status.reload} /> : <ScreenBoundary key={screen}><Screen /></ScreenBoundary>}
       </main>
     </div>
   )

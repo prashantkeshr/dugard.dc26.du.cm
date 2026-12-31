@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Settings as Prefs } from '../bridge/types'
 import { useBridge, useQuery } from '../bridge/context'
 import { countryName } from '../map/countries'
+import { errorText } from '../lib/errors'
 import ErrorNotice from '../shell/ErrorNotice'
 
 const REGIONS = ['AE', 'AU', 'BR', 'CA', 'CN', 'DE', 'FR', 'GB', 'ID', 'IN', 'JP', 'NG', 'PK', 'RU', 'SG', 'US', 'ZA']
@@ -14,7 +15,7 @@ export default function Settings() {
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   const s = q.data
   if (!s) return <p className="text-dim">Loading…</p>
-  const failed = (e: Error) => setNote({ bad: true, text: e.message })
+  const failed = (e: unknown) => setNote({ bad: true, text: errorText(e) })
   const save = (patch: Partial<Prefs>) => { setNote(null); bridge.updateSettings(patch).then(q.reload, failed) }
   const check = (key: 'startWithWindows' | 'webAccess', label: string) => (
     <label className="flex items-center gap-3 py-2 text-sm">

@@ -6,8 +6,9 @@ import ErrorNotice from '../shell/ErrorNotice'
 import { formatBytes, formatSpeed } from '../lib/format'
 import AppDetail from './AppDetail'
 import BlockSwitch from './BlockSwitch'
+import { appHref, appIdFromHash } from '../lib/links'
 
-const idFromHash = () => location.hash.split('/')[1] ?? null
+const idFromHash = () => appIdFromHash(location.hash)
 
 export default function Apps() {
   const [selected, setSelected] = useState<string | null>(idFromHash)
@@ -24,7 +25,7 @@ function AppList() {
   const live = useLive()
   const [search, setSearch] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
-  const q = useQuery(() => Promise.all([bridge.apps(), bridge.usage('today')]), [bridge])
+  const q = useQuery(() => Promise.all([bridge.apps(), bridge.usage('today')]), [bridge], 5000)
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   if (!q.data) return <p className="text-dim">Loading…</p>
   const [apps, usage] = q.data
@@ -44,13 +45,13 @@ function AppList() {
               <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
                 <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised font-semibold">{a.name[0].toUpperCase()}</span>
                 <div className="min-w-40 flex-1">
-                  <a href={`#apps/${a.id}`} title={a.name} className="block truncate font-medium hover:underline">{a.name}</a>
+                  <a href={appHref(a.id)} title={a.name} className="block truncate font-medium hover:underline">{a.name}</a>
                   <p className="truncate text-xs text-dim">{a.publisher ?? 'Unknown publisher'}</p>
                   {a.protected && <p className="text-xs text-warn">{PROTECTED_REASON}</p>}
                 </div>
                 <span className="hidden sm:block"><Sparkline values={series} /></span>
-                <p className="w-28 text-right text-sm">{formatSpeed(series.at(-1) ?? 0)}<span className="block text-xs text-dim">{formatBytes(total(a.id))} today</span></p>
-                <BlockSwitch app={a} onError={setProblem} />
+                <p className="w-28 text-right text-sm">{series.length ? formatSpeed(series[series.length - 1]) : 'Waiting'}<span className="block text-xs text-dim">{formatBytes(total(a.id))} today</span></p>
+                <BlockSwitch app={a} onError={setProblem} onChanged={q.reload} />
               </li>
             )
           })}

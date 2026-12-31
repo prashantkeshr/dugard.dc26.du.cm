@@ -13,7 +13,7 @@ export default function AppDetail({ id }: { id: string }) {
   const bridge = useBridge()
   const [range, setRange] = useState<Range>('7d')
   const [problem, setProblem] = useState<string | null>(null)
-  const q = useQuery(() => Promise.all([bridge.apps(), bridge.usage(range, id), bridge.connections(80)]), [bridge, id, range])
+  const q = useQuery(() => Promise.all([bridge.apps(), bridge.usage(range, id), bridge.connections(80)]), [bridge, id, range], 5000)
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   if (!q.data) return <p className="text-dim">Loading…</p>
   const [apps, usage, connections] = q.data
@@ -28,7 +28,7 @@ export default function AppDetail({ id }: { id: string }) {
       <section className="panel space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="min-w-0 break-words font-display text-xl font-semibold">{app.name}</h3>
-          <BlockSwitch app={app} onError={setProblem} />
+          <BlockSwitch app={app} onError={setProblem} onChanged={q.reload} />
         </div>
         {app.protected && <p className="text-sm text-warn">{PROTECTED_REASON}</p>}
         <dl className="grid grid-cols-[7rem_1fr] gap-y-1 text-sm">

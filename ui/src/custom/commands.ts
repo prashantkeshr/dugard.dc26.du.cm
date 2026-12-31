@@ -1,5 +1,7 @@
 import type { GuardBridge, Range } from '../bridge/types'
+import { errorText } from '../lib/errors'
 import { formatBytes } from '../lib/format'
+import { withDisplayNames } from '../lib/names'
 
 const HELP = 'Commands: help, usage [today|7d|30d|90d], top, block <program>, allow <program>, pause, resume, clear'
 
@@ -22,14 +24,17 @@ export async function runCommand(line: string, bridge: GuardBridge): Promise<str
         return rows.map(r => `${apps.find(a => a.id === r.appId)?.name ?? r.appId}: ${formatBytes(r.down + r.up)}`).join('\n') || 'No data yet'
       }
       case 'block': case 'allow': {
-        const apps = await bridge.apps()
-        const want = arg.toLowerCase()
+        const apps = withDisplayNames(await bridge.apps())
+        const confirmed = /\s+confirm$/i.test(arg)
+        const name = arg.replace(/\s+confirm$/i, '')
+        const want = name.toLowerCase()
         const exact = apps.find(a => a.id === want || a.name.toLowerCase() === want)
         const partial = want ? apps.filter(a => a.name.toLowerCase().includes(want)) : []
-        if (!exact && partial.length > 1) return `"${arg}" matches ${partial.map(a => a.name).join(', ')}. Type more of the name`
+        if (!exact && partial.length > 1) return `"${name}" matches ${partial.map(a => a.name).join(', ')}. Type more of the name`
         const app = exact ?? partial[0]
-        if (!app) return `No program called "${arg}"`
+        if (!app) return `No program called "${name}"`
         const block = command.toLowerCase() === 'block'
+        if (block && app.system && !app.protected && !confirmed) return `${app.name} is part of Windows. Blocking it can stop updates or other features. Type: block ${name} confirm`
         await bridge.setAppBlocked(app.id, block)
         return `${block ? 'Blocked' : 'Allowed'} ${app.name}`
       }
@@ -38,6 +43,6 @@ export async function runCommand(line: string, bridge: GuardBridge): Promise<str
       default: return `Unknown command "${command}". ${HELP}`
     }
   } catch (e) {
-    return e instanceof Error ? e.message : String(e)
+    return errorText(e)
   }
 }

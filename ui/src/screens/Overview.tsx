@@ -7,6 +7,8 @@ import FlowBand from '../charts/FlowBand'
 import Globe from '../map/Globe'
 import WorldMap from '../map/WorldMap'
 import { countryName } from '../map/countries'
+import { errorText } from '../lib/errors'
+import { appHref } from '../lib/links'
 import ErrorNotice from '../shell/ErrorNotice'
 import { formatBytes, formatSpeed } from '../lib/format'
 
@@ -18,11 +20,18 @@ export default function Overview() {
   const [layout, setLayout] = useLayout()
   const [editing, setEditing] = useState(false)
   useEffect(() => applyAccent(layout.accent), [layout.accent])
-  const q = useQuery(() => Promise.all([bridge.status(), bridge.usage('today'), bridge.apps(), bridge.connections(80), bridge.settings()]), [bridge])
+  const q = useQuery(() => Promise.all([bridge.status(), bridge.usage('today'), bridge.apps(), bridge.connections(80), bridge.settings()]), [bridge], 5000)
+  const [pausing, setPausing] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   if (!q.data) return <p className="text-dim">Loading…</p>
   const [status, usage, apps, connections, settings] = q.data
   const on = status.protection === 'on'
+  const protect = async (next: boolean) => {
+    setPausing(true)
+    setProblem(null)
+    try { await bridge.setProtection(next); q.reload() } catch (e) { setProblem(errorText(e)) } finally { setPausing(false) }
+  }
   const top = [...usage.byApp].sort((a, b) => b.down + b.up - a.down - a.up).slice(0, 5)
   const counts = new Map<string, number>()
   for (const c of connections) if (c.country && !c.blocked) counts.set(c.country, (counts.get(c.country) ?? 0) + 1)
@@ -41,8 +50,9 @@ export default function Overview() {
             <div><dt className="text-xs text-dim">Downloading</dt><dd data-testid="live-down" className="text-xl font-semibold text-down">{last ? formatSpeed(last.total.down) : 'Waiting'}</dd></div>
             <div><dt className="text-xs text-dim">Uploading</dt><dd data-testid="live-up" className="text-xl font-semibold text-up">{last ? formatSpeed(last.total.up) : 'Waiting'}</dd></div>
           </dl>
-          <button type="button" className="btn" onClick={() => bridge.setProtection(!on).then(q.reload, q.reload)}>{on ? 'Pause protection' : 'Resume protection'}</button>
+          <button type="button" className="btn" disabled={pausing} onClick={() => void protect(!on)}>{on ? 'Pause protection' : 'Resume protection'}</button>
         </div>
+        {problem && <p role="alert" className="text-sm text-bad">{problem}</p>}
         {status.vpnOverridesDns && <p className="text-sm text-warn">A VPN is handling DNS, so website blocking may not apply.</p>}
         <FlowBand samples={live} />
       </section>
@@ -54,7 +64,7 @@ export default function Overview() {
           <ul aria-label="Busiest programs today" className="divide-y divide-line/60">
             {top.map(r => (
               <li key={r.appId} className="flex justify-between gap-3 py-2 text-sm">
-                <a href={`#apps/${r.appId}`} className="truncate hover:underline">{apps.find(a => a.id === r.appId)?.name ?? r.appId}</a>
+                <a href={appHref(r.appId)} className="truncate hover:underline">{apps.find(a => a.id === r.appId)?.name ?? r.appId}</a>
                 <span className="shrink-0 text-dim">{formatBytes(r.down + r.up)}</span>
               </li>
             ))}

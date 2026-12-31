@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { BlockEvent, Range } from '../bridge/types'
 import { useBridge, useQuery } from '../bridge/context'
 import RangePicker from '../charts/RangePicker'
+import { errorText } from '../lib/errors'
 import ErrorNotice from '../shell/ErrorNotice'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -33,7 +34,7 @@ export default function Blocked() {
   const bridge = useBridge()
   const [range, setRange] = useState<Range>('7d')
   const [problem, setProblem] = useState<string | null>(null)
-  const q = useQuery(() => Promise.all([bridge.blockEvents(range), bridge.blocklists()]), [bridge, range])
+  const q = useQuery(() => Promise.all([bridge.blockEvents(range), bridge.blocklists()]), [bridge, range], 5000)
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   if (!q.data) return <p className="text-dim">Loading…</p>
   const [events, lists] = q.data
@@ -67,7 +68,7 @@ export default function Blocked() {
                 {l.kind === 'telemetry' && l.enabled && <p className="text-xs text-warn">This can stop some Windows features or updates</p>}
               </div>
               <input type="checkbox" role="switch" aria-label={l.name} checked={l.enabled} className="h-4 w-4 accent-accent"
-                onChange={() => { setProblem(null); bridge.setListEnabled(l.id, !l.enabled).then(q.reload, (e: Error) => setProblem(e.message)) }} />
+                onChange={() => { setProblem(null); bridge.setListEnabled(l.id, !l.enabled).then(q.reload, (e: unknown) => setProblem(errorText(e))) }} />
             </li>
           ))}
         </ul>
