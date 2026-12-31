@@ -4,11 +4,11 @@
 
 :root { color-scheme: dark;
   --bg: 19 25 40; --surface: 28 36 56; --raised: 39 49 74; --line: 55 67 97;
-  --ink: 232 237 248; --dim: 160 173 201; --accent: 150 135 255;
+  --ink: 232 237 248; --dim: 160 173 201; --accent: var(--accent-dark, 150 135 255);
   --down: 57 135 229; --up: 217 89 38; --good: 74 201 140; --warn: 235 184 82; --bad: 240 110 122; }
 [data-theme="light"] { color-scheme: light;
   --bg: 242 244 250; --surface: 255 255 255; --raised: 232 236 246; --line: 208 214 230;
-  --ink: 20 27 48; --dim: 84 96 126; --accent: 92 74 214;
+  --ink: 20 27 48; --dim: 84 96 126; --accent: var(--accent-light, 92 74 214);
   --down: 42 120 214; --up: 217 100 15; --good: 22 128 82; --warn: 146 98 0; --bad: 190 40 60; }
 
 @layer base {

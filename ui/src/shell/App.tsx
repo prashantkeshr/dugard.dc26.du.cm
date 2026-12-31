@@ -6,6 +6,8 @@ import { formatSpeed } from '../lib/format'
 import Nav, { SCREENS, type ScreenId } from './Nav'
 import ErrorNotice from './ErrorNotice'
 import { useTheme } from './theme'
+import { applyAccent, parseLayout } from '../custom/layout'
+import { readStored } from '../lib/storage'
 import { screens } from '../screens'
 
 const fromHash = (): ScreenId => SCREENS.find(([id]) => id === location.hash.slice(1).split('/')[0])?.[0] ?? 'overview'
@@ -19,6 +21,7 @@ function Shell() {
   const bridge = useBridge()
   const [screen, setScreen] = useState<ScreenId>(fromHash)
   const [theme, flip] = useTheme()
+  useEffect(() => applyAccent(readStored('guard.layout', parseLayout, parseLayout(null)).accent), [])
   const status = useQuery(() => bridge.status(), [bridge, screen])
   const last = useLive().at(-1)
   useEffect(() => {

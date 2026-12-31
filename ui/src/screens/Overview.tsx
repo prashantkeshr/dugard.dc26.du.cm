@@ -1,5 +1,8 @@
-import { useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useBridge, useLive, useQuery } from '../bridge/context'
+import Customize from '../custom/Customize'
+import Terminal from '../custom/Terminal'
+import { applyAccent, useLayout } from '../custom/layout'
 import FlowBand from '../charts/FlowBand'
 import Globe from '../map/Globe'
 import WorldMap from '../map/WorldMap'
@@ -12,6 +15,9 @@ export default function Overview() {
   const live = useLive()
   const last = live.at(-1)
   const [view, setView] = useState<'map' | 'globe'>('map')
+  const [layout, setLayout] = useLayout()
+  const [editing, setEditing] = useState(false)
+  useEffect(() => applyAccent(layout.accent), [layout.accent])
   const q = useQuery(() => Promise.all([bridge.status(), bridge.usage('today'), bridge.apps(), bridge.connections(80), bridge.settings()]), [bridge])
   if (q.error) return <ErrorNotice message={q.error} onRetry={q.reload} />
   if (!q.data) return <p className="text-dim">Loading…</p>
@@ -24,7 +30,7 @@ export default function Overview() {
 
   const sections = {
     flow: (
-      <section key="flow" className="panel space-y-4">
+      <section className="panel space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className={`text-sm font-semibold ${on ? 'text-good' : 'text-warn'}`}>{on ? 'Protection is on' : 'Protection is paused'}</p>
@@ -42,7 +48,7 @@ export default function Overview() {
       </section>
     ),
     top: (
-      <section key="top" className="panel">
+      <section className="panel">
         <h3 className="mb-2 font-semibold">Busiest programs today</h3>
         {top.length === 0 ? <p className="text-sm text-dim">No data yet</p> : (
           <ul aria-label="Busiest programs today" className="divide-y divide-line/60">
@@ -57,7 +63,7 @@ export default function Overview() {
       </section>
     ),
     map: (
-      <section key="map" className="panel space-y-3">
+      <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Where your programs connect</h3>
           <div className="flex gap-1">
@@ -65,12 +71,19 @@ export default function Overview() {
             <button type="button" className="btn" aria-pressed={view === 'globe'} onClick={() => setView('globe')}>Globe</button>
           </div>
         </div>
-        {view === 'map' ? <WorldMap home={settings.region} targets={targets} /> : <Globe home={settings.region} targets={targets} />}
+        {view === 'map' ? <WorldMap home={settings.region} targets={targets} /> : <Globe home={settings.region} targets={targets} motion={layout.motion} />}
         <ul aria-label="Countries your programs reach" className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-dim">
           {targets.map(t => <li key={t.country}>{countryName(t.country)} <span className="text-ink">{t.count}</span></li>)}
         </ul>
       </section>
     ),
   }
-  return <>{[sections.flow, sections.top, sections.map]}</>
+  const all = { ...sections, terminal: <Terminal onDone={q.reload} /> }
+  return (
+    <>
+      <button type="button" className="btn" aria-expanded={editing} onClick={() => setEditing(e => !e)}>Customize</button>
+      {editing && <Customize layout={layout} onChange={setLayout} />}
+      {layout.order.filter(id => !layout.hidden.includes(id)).map(id => <Fragment key={id}>{all[id]}</Fragment>)}
+    </>
+  )
 }
