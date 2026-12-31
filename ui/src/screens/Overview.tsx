@@ -4,6 +4,9 @@ import Customize from '../custom/Customize'
 import Terminal from '../custom/Terminal'
 import { applyAccent, useLayout } from '../custom/layout'
 import FlowBand from '../charts/FlowBand'
+import AppIcon from '../charts/AppIcon'
+import Gauge from '../charts/Gauge'
+import { niceMax } from '../charts/UsageChart'
 import Globe from '../map/Globe'
 import WorldMap from '../map/WorldMap'
 import { countryName } from '../map/countries'
@@ -38,21 +41,28 @@ export default function Overview() {
   for (const c of connections) if (c.country && !c.blocked) counts.set(c.country, (counts.get(c.country) ?? 0) + 1)
   const targets = [...counts].map(([country, count]) => ({ country, count })).sort((a, b) => b.count - a.count)
 
+  // the dial's scale follows the busiest moment of the last minute
+  const peak = niceMax(Math.max(0, ...live.flatMap(s => [s.total.down, s.total.up])))
+  const busiest = Math.max(1, ...top.map(r => r.down + r.up))
+
   const sections = {
     flow: (
       <section className="panel space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className={`text-sm font-semibold ${on && bridge.canBlock ? 'text-good' : 'text-warn'}`}>{!bridge.canBlock ? 'Monitoring only. Nothing is blocked yet' : on ? 'Protection is on' : 'Protection is paused'}</p>
-            <p data-testid="today-total" className="font-display text-5xl font-semibold">{formatBytes(usage.total.down + usage.total.up)}</p>
-            <p className="text-sm text-dim">used today</p>
-            <Coverage usage={usage} />
+        <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
+          <Gauge down={last ? last.total.down : null} up={last ? last.total.up : null} max={peak} state={!bridge.canBlock ? 'watching' : on ? 'on' : 'paused'} />
+          <div className="min-w-64 flex-1 space-y-4">
+            <div>
+              <p className={`text-sm font-semibold ${on && bridge.canBlock ? 'text-good' : 'text-warn'}`}>{!bridge.canBlock ? 'Monitoring only. Nothing is blocked yet' : on ? 'Protection is on' : 'Protection is paused'}</p>
+              <p data-testid="today-total" className="font-display text-5xl font-semibold tracking-tight">{formatBytes(usage.total.down + usage.total.up)}</p>
+              <p className="text-sm text-dim">used today</p>
+              <Coverage usage={usage} />
+            </div>
+            <dl className="grid max-w-md grid-cols-2 gap-3">
+              <div className="stat"><dt className="flex items-center gap-2 text-xs text-dim"><span className="h-2 w-2 rounded-full bg-down" />Downloading</dt><dd data-testid="live-down" className="text-xl font-semibold">{last ? formatSpeed(last.total.down) : 'Waiting'}</dd></div>
+              <div className="stat"><dt className="flex items-center gap-2 text-xs text-dim"><span className="h-2 w-2 rounded-full bg-up" />Uploading</dt><dd data-testid="live-up" className="text-xl font-semibold">{last ? formatSpeed(last.total.up) : 'Waiting'}</dd></div>
+            </dl>
+            {bridge.canBlock && <button type="button" className="btn" disabled={pausing} onClick={() => void protect(!on)}>{on ? 'Pause protection' : 'Resume protection'}</button>}
           </div>
-          <dl className="flex gap-6 text-right">
-            <div><dt className="text-xs text-dim">Downloading</dt><dd data-testid="live-down" className="text-xl font-semibold text-down">{last ? formatSpeed(last.total.down) : 'Waiting'}</dd></div>
-            <div><dt className="text-xs text-dim">Uploading</dt><dd data-testid="live-up" className="text-xl font-semibold text-up">{last ? formatSpeed(last.total.up) : 'Waiting'}</dd></div>
-          </dl>
-          {bridge.canBlock && <button type="button" className="btn" disabled={pausing} onClick={() => void protect(!on)}>{on ? 'Pause protection' : 'Resume protection'}</button>}
         </div>
         {problem && <p role="alert" className="text-sm text-bad">{problem}</p>}
         {status.vpnOverridesDns && <p className="text-sm text-warn">A VPN is handling DNS, so website blocking may not apply.</p>}
@@ -64,12 +74,21 @@ export default function Overview() {
         <h3 className="mb-2 font-semibold">Busiest programs today</h3>
         {top.length === 0 ? <p className="text-sm text-dim">No data yet</p> : (
           <ul aria-label="Busiest programs today" className="divide-y divide-line/60">
-            {top.map(r => (
-              <li key={r.appId} className="flex justify-between gap-3 py-2 text-sm">
-                <a href={appHref(r.appId)} className="truncate hover:underline">{apps.find(a => a.id === r.appId)?.name ?? r.appId}</a>
-                <span className="shrink-0 text-dim">{formatBytes(r.down + r.up)}</span>
-              </li>
-            ))}
+            {top.map(r => {
+              const name = apps.find(a => a.id === r.appId)?.name ?? r.appId
+              return (
+                <li key={r.appId} className="flex items-center gap-3 py-2.5 text-sm">
+                  <AppIcon name={name} />
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex justify-between gap-3">
+                      <a href={appHref(r.appId)} className="truncate hover:underline">{name}</a>
+                      <span className="shrink-0 text-dim">{formatBytes(r.down + r.up)}</span>
+                    </div>
+                    <div aria-hidden className="h-1.5 rounded-full bg-raised"><div className="h-full rounded-full bg-accent" style={{ width: `${(r.down + r.up) / busiest * 100}%` }} /></div>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>

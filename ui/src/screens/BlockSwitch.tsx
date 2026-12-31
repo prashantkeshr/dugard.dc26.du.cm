@@ -41,7 +41,7 @@ export default function BlockSwitch({ app, onError, onChanged }: { app: AppInfo;
       <label className="flex items-center gap-2">
         Block
         <input type="checkbox" role="switch" aria-label={`Block ${app.name}`} checked={checked} disabled={app.protected || pending !== null}
-          onChange={() => (!checked && app.system ? setAsking(true) : void change(!checked))} className="h-4 w-4 accent-bad" />
+          onChange={() => (!checked && app.system ? setAsking(true) : void change(!checked))} className="danger" />
       </label>
     </div>
   )

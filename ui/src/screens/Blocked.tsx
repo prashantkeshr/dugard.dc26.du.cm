@@ -70,7 +70,7 @@ export default function Blocked() {
                 <p className="text-xs text-dim">{busy === l.id ? 'Applying…' : `${l.domains.toLocaleString()} domains, and everything under them`}</p>
                 {l.kind === 'telemetry' && l.enabled && <p className="text-xs text-warn">This can stop some Windows features or updates</p>}
               </div>
-              <input type="checkbox" role="switch" aria-label={l.name} checked={l.enabled} disabled={busy !== null} className="h-4 w-4 accent-accent"
+              <input type="checkbox" role="switch" aria-label={l.name} checked={l.enabled} disabled={busy !== null} 
                 onChange={() => {
                   setProblem(null)
                   setBusy(l.id)

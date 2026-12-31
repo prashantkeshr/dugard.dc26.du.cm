@@ -3,21 +3,36 @@
 @tailwind utilities;
 
 :root { color-scheme: dark;
-  --bg: 19 25 40; --surface: 28 36 56; --raised: 39 49 74; --line: 55 67 97;
-  --ink: 232 237 248; --dim: 160 173 201; --accent: var(--accent-dark, 150 135 255);
+  --bg: 13 17 27; --surface: 21 27 41; --raised: 32 40 59; --line: 48 59 86;
+  --ink: 233 238 250; --dim: 156 169 199; --accent: var(--accent-dark, 150 135 255);
   --down: 57 135 229; --up: 217 89 38; --good: 74 201 140; --warn: 235 184 82; --bad: 240 110 122; }
 [data-theme="light"] { color-scheme: light;
-  --bg: 242 244 250; --surface: 255 255 255; --raised: 232 236 246; --line: 208 214 230;
-  --ink: 20 27 48; --dim: 84 96 126; --accent: var(--accent-light, 92 74 214);
+  --bg: 238 241 249; --surface: 255 255 255; --raised: 233 237 247; --line: 209 216 233;
+  --ink: 18 25 46; --dim: 82 94 124; --accent: var(--accent-light, 92 74 214);
   --down: 42 120 214; --up: 217 100 15; --good: 22 128 82; --warn: 146 98 0; --bad: 190 40 60; }
 
 @layer base {
-  body { @apply bg-bg text-ink font-sans antialiased; font-variant-numeric: tabular-nums; }
+  body { @apply bg-bg text-ink font-sans antialiased; font-variant-numeric: tabular-nums;
+    /* one soft light from the top corner, in the chosen accent */
+    background-image: radial-gradient(900px 500px at 85% -10%, rgb(var(--accent) / 0.13), transparent 70%); background-attachment: fixed; }
   :focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+  table { font-size: 0.875rem; }
 }
 @layer components {
-  .panel { @apply rounded-2xl bg-surface p-5; }
-  .btn { @apply rounded-lg border border-line px-3 py-1.5 text-sm transition-colors hover:bg-raised disabled:opacity-50; }
-  .btn[aria-pressed="true"] { @apply border-accent bg-raised; }
-  .field { @apply rounded-lg border border-line bg-bg px-3 py-1.5 text-sm; }
+  .panel { @apply rounded-2xl border border-line/70 bg-surface p-5; box-shadow: inset 0 1px 0 rgb(var(--ink) / 0.05); }
+  .panel h3 { @apply text-[15px] font-semibold; }
+  .btn { @apply rounded-lg border border-line bg-surface px-3 py-1.5 text-sm transition-colors hover:border-accent/70 hover:bg-raised disabled:opacity-50; }
+  .btn[aria-pressed="true"] { @apply border-accent bg-accent/15 text-ink; }
+  .field { @apply rounded-lg border border-line bg-bg px-3 py-2 text-sm; }
+  .stat { @apply rounded-xl border border-line/60 bg-bg/60 px-4 py-3; }
+
+  /* switches look like switches; --on is what "on" means here */
+  input[role="switch"] { --on: var(--accent); appearance: none; width: 2.5rem; height: 1.4rem; flex: none; cursor: pointer; position: relative;
+    border-radius: 999px; background: rgb(var(--raised)); border: 1px solid rgb(var(--line)); transition: background-color .15s, border-color .15s; }
+  input[role="switch"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 1rem; height: 1rem; border-radius: 999px; background: rgb(var(--dim)); transition: transform .15s; }
+  input[role="switch"]:checked { background: rgb(var(--on)); border-color: rgb(var(--on)); }
+  input[role="switch"]:checked::after { transform: translateX(1.1rem); background: #fff; }
+  input[role="switch"]:disabled { cursor: not-allowed; opacity: .45; }
+  input[role="switch"].danger { --on: var(--bad); }
 }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
