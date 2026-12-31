@@ -2,7 +2,7 @@
 
 See which programs use your network. Run as administrator, it can block programs and tracker or telemetry domains, while it is running.
 
-**Download:** the Windows installer is on the [Releases page](https://github.com/prashantkeshr/dugard.dc26.du.cm/releases). It needs Windows 10 or 11 and an administrator account.
+**Download:** the Windows installer is on the [Releases page](https://github.com/prashantkeshr/dugard.dc26.du.cm/releases). It needs an administrator account and has only been tried on Windows 11.
 
 Build the installer (needs Node, Rust and the Microsoft C++ build tools):
 
