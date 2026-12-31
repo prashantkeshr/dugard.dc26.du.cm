@@ -8,7 +8,7 @@ import ErrorNotice from './ErrorNotice'
 import { useTheme } from './theme'
 import { screens } from '../screens'
 
-const fromHash = (): ScreenId => SCREENS.find(([id]) => id === location.hash.slice(1))?.[0] ?? 'overview'
+const fromHash = (): ScreenId => SCREENS.find(([id]) => id === location.hash.slice(1).split('/')[0])?.[0] ?? 'overview'
 
 export default function App({ bridge }: { bridge?: GuardBridge }) {
   const active = useMemo(() => bridge ?? createSampleBridge(), [bridge])
