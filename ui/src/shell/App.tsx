@@ -30,12 +30,13 @@ function Shell() {
     return () => removeEventListener('hashchange', sync)
   }, [])
   const pick = (id: ScreenId) => { location.hash = id; setScreen(id) }
+  useEffect(() => { document.documentElement.scrollTop = 0 }, [screen])
   const Screen = screens[screen]
   const title = SCREENS.find(([id]) => id === screen)![1]
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1400px] flex-col gap-4 p-4 md:flex-row">
-      <aside className="flex shrink-0 flex-col gap-4 md:w-44">
+      <aside className="flex shrink-0 flex-col gap-4 md:sticky md:top-4 md:h-[calc(100vh-2rem)] md:w-44">
         <h1 className="px-3 font-display text-lg font-semibold">Dhurta Guard</h1>
         <Nav current={screen} onPick={pick} />
         <button type="button" className="btn md:mt-auto" onClick={flip}>Use {theme === 'dark' ? 'light' : 'dark'} theme</button>

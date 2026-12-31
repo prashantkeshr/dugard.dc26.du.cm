@@ -1,0 +1,1 @@
+{ "version": "0.0.1", "configurations": [ { "name": "guard-ui", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "ui", "run", "dev"], "port": 19300 } ] }

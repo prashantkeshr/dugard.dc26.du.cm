@@ -19,8 +19,9 @@ export default function ConnectionWeb({ rows, apps }: { rows: Connection[]; apps
         ))}
         {appIds.map(id => (
           <g key={id} data-testid="app-node">
+            <title>{apps.find(a => a.id === id)?.name ?? id}</title>
             <circle cx="190" cy={appY(id)} r="4" className="fill-accent" />
-            <text x="180" y={appY(id) + 4} textAnchor="end" className="fill-ink text-[11px]">{(apps.find(a => a.id === id)?.name ?? id).slice(0, 28)}</text>
+            <text x="180" y={appY(id) + 4} textAnchor="end" className="fill-ink text-[11px]">{(apps.find(a => a.id === id)?.name ?? id).replace(/^(.{27}).+/, '$1…')}</text>
           </g>
         ))}
         {hosts.map(h => (

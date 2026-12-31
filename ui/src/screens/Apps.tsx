@@ -45,7 +45,8 @@ function AppList() {
                 <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised font-semibold">{a.name[0].toUpperCase()}</span>
                 <div className="min-w-40 flex-1">
                   <a href={`#apps/${a.id}`} title={a.name} className="block truncate font-medium hover:underline">{a.name}</a>
-                  <p className="truncate text-xs text-dim">{a.publisher ?? 'Unknown publisher'}{a.protected && `. ${PROTECTED_REASON}`}</p>
+                  <p className="truncate text-xs text-dim">{a.publisher ?? 'Unknown publisher'}</p>
+                  {a.protected && <p className="text-xs text-warn">{PROTECTED_REASON}</p>}
                 </div>
                 <span className="hidden sm:block"><Sparkline values={series} /></span>
                 <p className="w-28 text-right text-sm">{formatSpeed(series.at(-1) ?? 0)}<span className="block text-xs text-dim">{formatBytes(total(a.id))} today</span></p>
