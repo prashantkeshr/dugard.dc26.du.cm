@@ -13,11 +13,12 @@ export const httpCall: Call = async (method, params) => {
   return answer.ok
 }
 
-export function createEngineBridge(call: Call): GuardBridge {
+export function createEngineBridge(call: Call, inApp = false): GuardBridge {
   const ask = <T>(method: string, params: Record<string, unknown> = {}) => call(method, params) as Promise<T>
   // the engine says whether it can block; until it answers, assume not
   let canBlock = false
   return {
+    inApp,
     get canBlock() { return canBlock },
     status: async () => {
       const status = await ask<Status>('status')

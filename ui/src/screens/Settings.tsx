@@ -27,7 +27,10 @@ export default function Settings() {
     <>
       {note && <p role={note.bad ? 'alert' : 'status'} className={`panel border text-sm ${note.bad ? 'border-bad' : 'border-good'}`}>{note.text}</p>}
       <section className="panel space-y-3">
-        {check('startWithWindows', bridge.webLink ? 'Start with Windows (comes with the installer)' : 'Start with Windows', !!bridge.webLink)}
+        {bridge.webLink && !bridge.inApp
+          ? check('startWithWindows', 'Start with Windows (change this in the app window)', true)
+          : check('startWithWindows', bridge.inApp ? 'Start with Windows, in the tray' : 'Start with Windows')}
+        {bridge.webLink && <p className="text-xs text-dim">Once installed, the engine that measures and blocks always starts with Windows. This adds the tray icon.</p>}
         {check('webAccess', 'Allow opening in a web browser on this PC')}
         {bridge.webLink && s.webAccess && (
           <div className="flex flex-wrap items-center gap-2 text-sm">

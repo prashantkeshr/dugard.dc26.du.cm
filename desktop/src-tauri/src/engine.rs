@@ -1,4 +1,5 @@
 //! Passes the screens' requests to the engine over its named pipe.
+use crate::startup;
 use serde_json::{json, Value};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -25,7 +26,7 @@ fn connect() -> Result<File, String> {
     Err(NOT_RUNNING.into())
 }
 
-fn ask(method: &str, params: Value) -> Result<Value, String> {
+pub fn ask(method: &str, params: Value) -> Result<Value, String> {
     let mut pipe = connect()?;
     pipe.write_all(format!("{}\n", json!({ "method": method, "params": params })).as_bytes()).map_err(|_| NOT_RUNNING)?;
     let mut line = String::new();
@@ -39,5 +40,15 @@ fn ask(method: &str, params: Value) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn guard(method: String, params: Value) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || ask(&method, params)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || answer(&method, params)).await.map_err(|e| e.to_string())?
+}
+
+/// "Start with Windows" belongs to this user's Windows settings, not to the engine.
+fn answer(method: &str, params: Value) -> Result<Value, String> {
+    if method == "updateSettings" {
+        if let Some(on) = params["patch"]["startWithWindows"].as_bool() { startup::set(on)?; }
+    }
+    let mut result = ask(method, params)?;
+    if method == "settings" { result["startWithWindows"] = json!(startup::enabled()); }
+    Ok(result)
 }

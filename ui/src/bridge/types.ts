@@ -14,6 +14,8 @@ export interface Status { source: 'sample' | 'engine'; protection: 'on' | 'pause
 export interface GuardBridge {
   /** false while the engine can only measure */
   readonly canBlock: boolean
+  /** true in the native window, which can change what starts with Windows */
+  readonly inApp?: boolean
   /** a one-time link for opening the same screens in a browser */
   webLink?(): Promise<string>
   status(): Promise<Status>
