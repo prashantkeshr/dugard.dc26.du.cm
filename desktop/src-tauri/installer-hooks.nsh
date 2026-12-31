@@ -3,7 +3,12 @@
 !macro GUARD_REMOVE_SERVICE
   ${If} ${FileExists} "$INSTDIR\guard-engine.exe"
     DetailPrint "Stopping Dhurta Guard's engine"
-    nsExec::ExecToLog '"$INSTDIR\guard-engine.exe" uninstall-service'
+    StrCpy $2 ""
+    ${If} $DeleteAppDataCheckboxState = 1
+    ${AndIf} $UpdateMode <> 1
+      StrCpy $2 "--delete-history"
+    ${EndIf}
+    nsExec::ExecToLog '"$INSTDIR\guard-engine.exe" uninstall-service $2'
     Pop $0
     ${If} $0 != 0
       MessageBox MB_ICONEXCLAMATION "The engine could not put everything back. If the internet stops working, open Network settings and set DNS back to automatic." /SD IDOK
@@ -23,6 +28,11 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  ; the engine runs with full rights, so it only lives where programs cannot change it
+  StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+  SetOutPath $INSTDIR
+  ; ask about the open window first: cancelling must leave the engine as it was
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro GUARD_REMOVE_SERVICE
 !macroend
 
@@ -36,6 +46,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro GUARD_REMOVE_SERVICE
 !macroend
 

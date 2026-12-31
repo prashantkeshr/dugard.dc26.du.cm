@@ -46,7 +46,7 @@ export default function Help() {
         <p className="text-dim">History and the engine's log are kept in C:\ProgramData\Dhurta Guard, on this PC only. Nothing is sent anywhere. Clear history is in Settings.</p>
       </Part>
       <Part title="Removing Dhurta Guard">
-        <p className="text-dim">In Windows Settings, open Apps, Installed apps, and uninstall Dhurta Guard. Blocks are lifted and your DNS servers are put back. History stays; delete the folder above to remove it too.</p>
+        <p className="text-dim">In Windows Settings, open Apps, Installed apps, and uninstall Dhurta Guard. Blocks are lifted and your DNS servers are put back. History stays unless you tick the box to delete application data.</p>
       </Part>
       <Part title="Known limits">
         <List items={[...(bridge.canBlock ? BLOCKING_LIMITS : MEASURING_LIMITS), 'Only the Windows account that installed Guard can use it, and that account needs administrator rights.']} />

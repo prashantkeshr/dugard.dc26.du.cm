@@ -1,4 +1,5 @@
 //! Who we are, and folders that no ordinary program could have prepared for us.
+use windows_sys::core::GUID;
 use crate::store::Result;
 use std::ffi::c_void;
 use std::os::windows::fs::MetadataExt;
@@ -13,7 +14,7 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
-use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath};
+use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramData, FOLDERID_ProgramFiles, SHGetKnownFolderPath};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 const REPARSE_POINT: u32 = 0x400;
@@ -94,16 +95,20 @@ pub fn folder(path: &Path, sddl: &str, owners: &[&str]) -> Result<()> {
 }
 
 
-fn program_data() -> Result<PathBuf> {
+fn program_data() -> Result<PathBuf> { known_folder(&FOLDERID_ProgramData) }
+
+pub fn program_files() -> Result<PathBuf> { known_folder(&FOLDERID_ProgramFiles) }
+
+fn known_folder(id: &GUID) -> Result<PathBuf> {
     unsafe {
         let mut path: *mut u16 = std::ptr::null_mut();
-        let status = SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut path);
+        let status = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut path);
         let found = (status == 0 && !path.is_null()).then(|| {
             let length = (0..).take_while(|&i| *path.add(i) != 0).count();
             PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(path, length)))
         });
         CoTaskMemFree(path.cast());
-        found.ok_or_else(|| "Windows did not say where to keep data".into())
+        found.ok_or_else(|| "Windows did not say where a system folder is".into())
     }
 }
 

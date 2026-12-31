@@ -2,6 +2,7 @@
 use crate::redirect::{self, Windows};
 use crate::store::Result;
 use std::os::windows::process::CommandExt;
+use std::path::{Component, Path};
 use std::process::Command;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::Mutex;
@@ -37,7 +38,7 @@ pub fn install_commands(exe: &str, user: &str) -> Vec<Vec<String>> {
     let command = format!("\"{exe}\" service --user {user}");
     let line = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
     vec![
-        line(&["create", NAME, "binPath=", &command, "start=", "auto", "DisplayName=", "Dhurta Guard"]),
+        line(&["create", NAME, "binPath=", &command, "start=", "auto", "depend=", "BFE", "DisplayName=", "Dhurta Guard"]),
         line(&["description", NAME, "Measures each program's network use and blocks what you choose."]),
         line(&["failure", NAME, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/60000"]),
         line(&["failureflag", NAME, "1"]),
@@ -53,9 +54,48 @@ fn sc(args: &[String]) -> (bool, String) {
     }
 }
 
+/// Whether `exe` sits inside `programs`, where only administrators can write.
+pub fn installed_in(exe: &Path, programs: &Path) -> bool {
+    let lower = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    !exe.components().any(|c| c == Component::ParentDir) && lower(exe).starts_with(&lower(programs))
+}
+
+/// Stops the service and waits until Windows has forgotten it. Safe when there is none.
+pub fn remove_service(run: &mut dyn FnMut(&[String]) -> (bool, String)) {
+    let args = |verb: &str| [verb.to_string(), NAME.to_string()];
+    let pause = |tries: u32| if tries > 2 { std::thread::sleep(Duration::from_millis(500)) };
+    run(&args("stop"));
+    for tries in 0..180 {
+        let (exists, state) = run(&args("query"));
+        if !exists || state.contains("STOPPED") { break; }
+        pause(tries);
+    }
+    run(&args("delete"));
+    for tries in 0..60 {
+        if !run(&args("query")).0 { break; }
+        pause(tries);
+    }
+}
+
+/// Removes every account's history and log. A saved DNS backup at the top stays, and so then does the folder.
+pub fn delete_history(folder: &Path) {
+    if std::fs::symlink_metadata(folder).is_ok_and(|m| m.is_symlink()) { return; }
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        // a link is left alone rather than followed
+        if entry.file_type().is_ok_and(|t| t.is_dir()) { let _ = std::fs::remove_dir_all(entry.path()); }
+    }
+    let _ = std::fs::remove_dir(folder);
+}
+
 pub fn install(user: &str) -> Result<()> {
     if !valid_sid(user) { return Err("That is not a Windows user id".into()); }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if !installed_in(&exe, &crate::secure::program_files()?) {
+        return Err("The engine can only run as a service from Program Files".into());
+    }
+    // one from an earlier install may still be there, pointing somewhere else
+    remove_service(&mut |args| sc(args));
     for command in install_commands(&exe.to_string_lossy(), user) {
         let (done, said) = sc(&command);
         if !done { return Err(format!("Could not set up the service ({}): {}", command[0], said.trim())); }
@@ -64,16 +104,12 @@ pub fn install(user: &str) -> Result<()> {
 }
 
 /// Stops and removes the service, then makes sure DNS is back. Safe if nothing is installed.
-pub fn uninstall() -> Result<()> {
-    let args = |verb: &str| [verb.to_string(), NAME.to_string()];
-    let _ = sc(&args("stop"));
-    for _ in 0..180 {
-        let (exists, state) = sc(&args("query"));
-        if !exists || state.contains("STOPPED") { break; }
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    let _ = sc(&args("delete"));
-    redirect::restore(&crate::secure::machine_folder()?, &Windows::default())
+pub fn uninstall(forget_history: bool) -> Result<()> {
+    remove_service(&mut |args| sc(args));
+    let folder = crate::secure::machine_folder()?;
+    let restored = redirect::restore(&folder, &Windows::default());
+    if forget_history { delete_history(&folder); }
+    restored
 }
 
 /// Sends what the engine prints to a file, since a service has no console.

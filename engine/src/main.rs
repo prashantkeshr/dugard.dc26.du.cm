@@ -47,7 +47,7 @@ fn command() -> Option<Result<(), String>> {
         Some("--watch") => Some(args.get(1).and_then(|p| p.parse().ok()).ok_or_else(|| "Which process?".to_string())
             .and_then(|pid| redirect::watch(pid, &machine_folder(&folder()?)))),
         Some("install-service") => Some(require_administrator().and_then(|_| service::install(&secure::current_user_sid()?))),
-        Some("uninstall-service") => Some(require_administrator().and_then(|_| service::uninstall())),
+        Some("uninstall-service") => Some(require_administrator().and_then(|_| service::uninstall(args.get(1).is_some_and(|a| a == "--delete-history")))),
         Some("service") => Some(match (args.get(1).map(String::as_str), args.get(2)) {
             (Some("--user"), Some(user)) => service::host(user.clone(), as_service),
             _ => Err("Which user?".into()),
@@ -107,11 +107,12 @@ async fn run(service_user: Option<String>, stop: impl std::future::Future<Output
     let store = Store::open(&folder.join("history.db"))?;
     let engine = Arc::new(Engine::new(store, Box::new(procs::resolve), system::local_addresses()));
 
-    let dns = if etw::is_elevated() {
-        shield(&engine, machine_folder(&folder)).map_err(|problem| eprintln!("Blocking is not available: {problem}")).ok()
-    } else {
-        None
+    let elevated = etw::is_elevated();
+    let start_shield = {
+        let (engine, folder) = (engine.clone(), machine_folder(&folder));
+        move || shield(&engine, folder.clone()).map_err(|problem| eprintln!("Blocking is not available: {problem}")).ok()
     };
+    let dns = if elevated { start_shield() } else { None };
 
     // until the session is up, nothing counts as measured
     engine.set_problem("Measuring is starting");
@@ -132,12 +133,18 @@ async fn run(service_user: Option<String>, stop: impl std::future::Future<Output
     println!("Dhurta Guard engine is running.");
 
     // on its own thread: changing Windows' settings takes seconds
-    if let Some(dns) = dns {
+    if elevated {
         let retrying = engine.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(10));
-            dns.maintain();
-            retrying.retry_blocks();
+        std::thread::spawn(move || {
+            let mut dns = dns;
+            loop {
+                std::thread::sleep(Duration::from_secs(10));
+                // at boot the firewall may not be ready yet: keep asking
+                match &dns {
+                    Some(dns) => { dns.maintain(); retrying.retry_blocks(); }
+                    None => dns = start_shield(),
+                }
+            }
         });
     }
 

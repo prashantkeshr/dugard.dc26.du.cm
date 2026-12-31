@@ -8,7 +8,7 @@ Build the installer (needs Node, Rust and the Microsoft C++ build tools):
 npm --prefix ui install; npm --prefix desktop install; npm --prefix desktop run tauri build
 ```
 
-It is written to `desktop\src-tauri\target\release\bundle\nsis\`. Running it installs Dhurta Guard into Program Files and starts its engine as a Windows service; uninstalling it from Windows Settings removes the service, puts DNS back and keeps the history. The installer is not signed, so Windows may warn before running it. If the PC lacks Microsoft's WebView2, the installer downloads it.
+It is written to `desktop\src-tauri\target\release\bundle\nsis\`. Running it installs Dhurta Guard into Program Files and starts its engine as a Windows service; uninstalling it from Windows Settings removes the service, puts DNS back and keeps the history unless you tick the box to delete application data. It always installs into Program Files. The installer is not signed, so Windows may warn before running it. If the PC lacks Microsoft's WebView2, the installer downloads it.
 
 To run without installing, start the engine as administrator (its console shows a one-time browser link), then the window:
 
