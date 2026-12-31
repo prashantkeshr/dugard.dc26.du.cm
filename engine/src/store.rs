@@ -1,0 +1,151 @@
+//! History on disk. Traffic is kept per minute, then rolled into quarter hours,
+//! which still line up with local midnight in every time zone.
+use crate::model::{AppBytes, AppInfo, Bucket, Bytes, Settings, Usage};
+use chrono::{Days, Local, NaiveTime, TimeZone};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+const MINUTE: i64 = 60_000;
+const QUARTER: i64 = 15 * MINUTE;
+const DAY: i64 = 86_400_000;
+
+pub type Result<T> = std::result::Result<T, String>;
+fn text<E: std::fmt::Display>(e: E) -> String { e.to_string() }
+
+pub struct Store { db: Connection }
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Store> { Store::with(Connection::open(path).map_err(text)?) }
+    pub fn memory() -> Result<Store> { Store::with(Connection::open_in_memory().map_err(text)?) }
+
+    fn with(db: Connection) -> Result<Store> {
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE IF NOT EXISTS usage(start INTEGER, app TEXT, down INTEGER, up INTEGER, PRIMARY KEY(start, app));
+             CREATE TABLE IF NOT EXISTS apps(id TEXT PRIMARY KEY, info TEXT);
+             CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);",
+        ).map_err(text)?;
+        Ok(Store { db })
+    }
+
+    pub fn add(&self, at: i64, app: &str, down: u64, up: u64) -> Result<()> {
+        self.db.prepare_cached(
+            "INSERT INTO usage VALUES(?1, ?2, ?3, ?4) ON CONFLICT(start, app) DO UPDATE SET down = down + ?3, up = up + ?4",
+        ).and_then(|mut q| q.execute(params![at - at.rem_euclid(MINUTE), app, down as i64, up as i64])).map_err(text)?;
+        self.db.execute("INSERT OR IGNORE INTO kv VALUES('since', ?1)", params![at.to_string()]).map_err(text)?;
+        Ok(())
+    }
+
+    pub fn usage(&self, range: &str, app: Option<&str>, now: i64) -> Result<Usage> {
+        let starts = bucket_starts(range, now)?;
+        let first = starts[0];
+        // "today" shows all 24 hours; other ranges end with today's bucket
+        let end = starts[starts.len() - 1] + if range == "today" { 3_600_000 } else { DAY + 3_600_000 };
+        let mut buckets: Vec<Bucket> = starts.iter().map(|&start| Bucket { start, down: 0, up: 0 }).collect();
+        let mut by_app: BTreeMap<String, Bytes> = BTreeMap::new();
+        let mut total = Bytes::default();
+        let mut query = self.db.prepare_cached(
+            "SELECT start, app, down, up FROM usage WHERE start >= ?1 AND start < ?2 AND (?3 IS NULL OR app = ?3)",
+        ).map_err(text)?;
+        let rows = query.query_map(params![first, end, app], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, Bytes { down: r.get::<_, i64>(2)? as u64, up: r.get::<_, i64>(3)? as u64 }))
+        }).map_err(text)?;
+        for row in rows {
+            let (start, id, bytes) = row.map_err(text)?;
+            let index = starts.partition_point(|&s| s <= start) - 1;
+            buckets[index].down += bytes.down;
+            buckets[index].up += bytes.up;
+            by_app.entry(id).or_default().add(bytes);
+            total.add(bytes);
+        }
+        let since = self.value("since")?.and_then(|v| v.parse().ok()).unwrap_or(now);
+        Ok(Usage {
+            range: range.to_string(),
+            since: since.max(first),
+            total,
+            buckets,
+            by_app: by_app.into_iter().map(|(app_id, b)| AppBytes { app_id, down: b.down, up: b.up }).collect(),
+        })
+    }
+
+    /// Folds minute rows older than two days into quarter hours.
+    pub fn rollup(&self, now: i64) -> Result<()> {
+        let before = (now - 2 * DAY) / QUARTER * QUARTER;
+        let tx = self.db.unchecked_transaction().map_err(text)?;
+        tx.execute_batch(&format!(
+            "CREATE TEMP TABLE folded AS SELECT start - start % {QUARTER} AS start, app, SUM(down) AS down, SUM(up) AS up
+               FROM usage WHERE start < {before} GROUP BY 1, 2;
+             DELETE FROM usage WHERE start < {before};
+             INSERT INTO usage SELECT * FROM folded;
+             DROP TABLE folded;",
+        )).map_err(text)?;
+        tx.commit().map_err(text)
+    }
+
+    pub fn prune(&self, now: i64, days: u32) -> Result<()> {
+        self.db.execute("DELETE FROM usage WHERE start < ?1", params![now - i64::from(days) * DAY]).map_err(text)?;
+        Ok(())
+    }
+
+    pub fn clear(&self, now: i64) -> Result<()> {
+        self.db.execute_batch("DELETE FROM usage; DELETE FROM apps;").map_err(text)?;
+        self.set("since", &now.to_string())
+    }
+
+    pub fn row_count(&self) -> Result<i64> {
+        self.db.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get(0)).map_err(text)
+    }
+
+    pub fn settings(&self) -> Result<Settings> {
+        Ok(self.value("settings")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    pub fn update_settings(&self, patch: &serde_json::Value) -> Result<()> {
+        let mut current = serde_json::to_value(self.settings()?).map_err(text)?;
+        let fields = patch.as_object().ok_or("Settings must be an object")?;
+        for (key, value) in fields { current[key.as_str()] = value.clone(); }
+        let checked: Settings = serde_json::from_value(current).map_err(|_| "That setting has the wrong kind of value")?;
+        self.set("settings", &serde_json::to_string(&checked).map_err(text)?)
+    }
+
+    pub fn upsert_app(&self, app: &AppInfo) -> Result<()> {
+        self.db.execute("INSERT OR REPLACE INTO apps VALUES(?1, ?2)", params![app.id, serde_json::to_string(app).map_err(text)?]).map_err(text)?;
+        Ok(())
+    }
+
+    pub fn apps(&self) -> Result<Vec<AppInfo>> {
+        let mut query = self.db.prepare_cached("SELECT info FROM apps ORDER BY id").map_err(text)?;
+        let rows = query.query_map([], |r| r.get::<_, String>(0)).map_err(text)?;
+        rows.map(|r| serde_json::from_str(&r.map_err(text)?).map_err(text)).collect()
+    }
+
+    fn value(&self, key: &str) -> Result<Option<String>> {
+        self.db.query_row("SELECT value FROM kv WHERE key = ?1", params![key], |r| r.get(0)).optional().map_err(text)
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<()> {
+        self.db.execute("INSERT OR REPLACE INTO kv VALUES(?1, ?2)", params![key, value]).map_err(text)?;
+        Ok(())
+    }
+}
+
+/// Start of each bar, on local clock boundaries.
+fn bucket_starts(range: &str, now: i64) -> Result<Vec<i64>> {
+    let today = Local.timestamp_millis_opt(now).single().ok_or("Bad time")?.date_naive();
+    let midnight = |back: u64| {
+        let date = today.checked_sub_days(Days::new(back)).ok_or("Bad date")?;
+        // a clock change can skip midnight, so take the earliest time that exists
+        Local.from_local_datetime(&date.and_time(NaiveTime::MIN)).earliest()
+            .or_else(|| Local.from_local_datetime(&date.and_hms_opt(1, 0, 0)?).earliest())
+            .map(|d| d.timestamp_millis()).ok_or_else(|| "Bad date".to_string())
+    };
+    let days = match range {
+        "today" => { let start = midnight(0)?; return Ok((0..24).map(|h| start + h * 3_600_000).collect()); }
+        "7d" => 7,
+        "30d" => 30,
+        "90d" => 90,
+        _ => return Err("Use today, 7d, 30d or 90d".into()),
+    };
+    (0..days).rev().map(midnight).collect()
+}
